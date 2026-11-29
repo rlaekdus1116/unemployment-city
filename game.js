@@ -115,7 +115,7 @@ function news(text) {
   clearTimeout(newsT); newsT = setTimeout(() => n.classList.remove('on'), 6500 / SPEED);
   try { if (!muted && SPEED <= 1 && window.speechSynthesis) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance('종암 실업 뉴스. ' + text); u.lang = 'ko-KR'; u.rate = 1.08; speechSynthesis.speak(u); } } catch (e) {}
 }
-let talkBusy = false;          // 행인과 대화 중이면 미션 대사는 잠깐 기다림
+let talkBusy = false;          // 인구 조사 인터뷰 중엔 대사가 끝나도 화면을 풀지 않음
 /* 미션 완료 화면: 제목 + 기록 줄 + 메달 */
 async function passed(title, rows, medal) {
   const b = $('#pass'); beep('pass'); UC.Radio.duck(2800 / SPEED);
@@ -930,7 +930,7 @@ async function gameCabbage2D() {
 }
 
 
-let gameOn = false;          // 3D 미니게임 중엔 행인에게 말 걸기 잠금
+let gameOn = false;          // 3D 미니게임 중
 /* 1장 — 배추 뽑기 (3D: 밭을 직접 뛰어다님) */
 async function gameCabbage3D() {
   await ready('🥬', '배추 뽑기', '밭을 뛰어다니며 배추에 닿으면 뽑혀요 · 🟡 황금 배추 3포기 · 🟤 썩은 배추는 피해요');
@@ -1449,7 +1449,7 @@ const CH = {
       async () => { objective('MISSION 4', 'AI 상담봇과 맞는 직업을 찾자'); news('고용 센터가 구직자에게 일자리 정보를 제공합니다.'); R.jobs = await botChat(P.rec); R.scores = {}; },
       async () => {
         objective('MISSION 4', '직업을 하나씩 체험해 보자');
-        R.jobs = R.jobs || ['rider', 'barista', 'sorter']; R.scores = R.scores || {};
+        R.jobs = R.jobs || ['rider', 'sorter']; R.scores = R.scores || {};
         for (const j of R.jobs) { if (R.scores[j] == null) { R.scores[j] = await (!City.is3D ? gameTrial(j) : JOBS[j].mech === 'tap' ? gameDeliver(j) : gameShop(j)); objective('MISSION 4', '직업을 하나씩 체험해 보자'); await save(); } }
         const best = R.jobs.slice().sort((a, b) => R.scores[b] - R.scores[a])[0]; P.job = best; const J = JOBS[best];
         await new Promise(res => {
@@ -1492,7 +1492,7 @@ const CH = {
       async () => { objective('FINAL MISSION', '노란 화살표를 따라 실업 상담소로 가자'); await missionCard('FINAL MISSION', '실업 상담소'); await City.walkTo('counsel'); },
       async () => {
         objective('FINAL MISSION', '찾아온 사람을 알맞은 창구로 보내자');
-        await say([{ who: '상담소장', e: '👩‍⚖️', t: '근로 씨! 실업을 네 가지나 직접 겪어 봤다면서요? 오늘 하루 상담원이 되어 주세요.' }, { who: '상담소장', e: '👩‍⚖️', t: '조심! 일할 마음이 없거나 이미 일하는 사람은 실업자가 아니에요. 그런 분은 "실업자 아님" 창구로!' }]);
+        await say([{ who: '상담소장', e: '👩‍⚖️', t: '근로 씨! 실업을 네 가지나 직접 겪어 봤다면서요? 오늘 하루 상담원이 되어 주세요.' }, { who: '상담소장', e: '👩‍⚖️', t: '조심! 이미 일하는 사람이나 일자리를 찾고 있지 않은 사람은 실업자가 아니에요. 그런 분은 "실업자 아님" 창구로!' }]);
         const g = await gameCounsel(!!P.rec.fr?.hint); P.quiz = { ok: g.ok, n: g.n, by: g.by, miss: g.miss }; save();
         const pay = g.ok * 30000; await passed('상담 완료', [['한 번에 보낸 손님', `${g.ok} / ${g.n}명`], ['상담 수당', '+' + won(pay)]], medalOf(g.ok / g.n, .9, .7)); addMoney(pay, '상담 수당'); await sleep(700);
       }
@@ -1564,7 +1564,6 @@ function endingEssay() {
   });
 }
 
-/* 길에서 만난 사람에게 말 걸기 — 실업자일까? */
 /* 5장 ① 인구 조사 — 광장의 8명을 찾아가 취업자/실업자/비경제활동인구로 나누기 */
 async function census() {
   const N = UC.NPCS.length, cnt = () => UC.NPCS.filter(n => P.npc[n.id] != null).length, C = UC.CEN;
@@ -1631,7 +1630,7 @@ async function waitOpen(ch) {
   toast('🔓 새 미션이 열렸다!', 'good');
 }
 let roamT = null;
-/* 다 끝낸 뒤 자유 시간 — 숨은 별 + 행인 5명 + 운전 */
+/* 다 끝낸 뒤 자유 시간 — 숨은 별 + 운전 */
 const STARS = [[160, 240, '실업자 = 일할 능력과 의사가 있는데도 일자리가 없는 사람!'], [750, 222, '학생·전업주부·은퇴한 어르신처럼 일자리를 구하지 않는 사람은 실업자가 아니에요.'], [1150, 205, '계절적 실업: 농업·건설·관광처럼 계절을 타는 일에서 생겨요.'], [1355, 240, '구조적 실업: 기술이 바뀌어 예전 기술이 필요 없어질 때 생겨요. 대책은 직업 교육!'],
   [300, 690, '경기적 실업: 불황으로 가게와 회사가 사람을 줄일 때 생겨요. 대책은 일자리 늘리기!'], [560, 565, '마찰적 실업: 더 맞는 일자리를 찾느라 잠깐 쉬는 것. 대책은 일자리 정보 제공!'], [1195, 650, '실업률 = 실업자 ÷ 경제 활동 인구 × 100'], [1500, 690, '실업이 늘면 소득이 줄고 → 소비가 줄고 → 가게도 어려워져요.'],
   [305, 850, '고용 센터에서는 실업 급여 신청과 직업 훈련 안내를 받을 수 있어요.'], [600, 1100, '실업은 개인의 탓만이 아니에요. 그래서 사회의 대책이 필요해요!'], [1200, 1100, '일자리를 잃으면 소득도 자신감도 줄고, 사회 전체로는 인력이 낭비돼요.'], [1500, 996, '새 기술은 일자리를 없애기도 하지만 새 직업을 만들기도 해요.']];

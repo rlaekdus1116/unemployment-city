@@ -19,7 +19,7 @@ window.UC = (function () {
     fr: { name: '마찰적 실업', short: '마찰적', icon: '🔍', c: '#37b6ff', cause: '더 맞는 일을 찾는 중이라서', vol: '자발적', dur: '잠깐 (일시적)', why: '더 나은 일자리를 찾느라 잠시 쉬는 중이에요' }
   };
   const TK = ['se', 'st', 'cy', 'fr'];               // 게임에 나오는 순서
-  const NONE = { name: '실업자 아님', short: '실업자 아님', icon: '🙅', c: '#8d99ae', why: '일할 생각이 없거나, 이미 일하는 중이면 실업자가 아니에요' };
+  const NONE = { name: '실업자 아님', short: '실업자 아님', icon: '🙅', c: '#8d99ae', why: '이미 일하는 중이거나(취업자), 일자리를 찾고 있지 않으면(비경제활동인구) 실업자가 아니에요' };
   const tinfo = t => TYPES[t] || NONE;
 
   /* ───────── 원인 보기 (원인 먼저 고르기) ───────── */
@@ -103,7 +103,6 @@ window.UC = (function () {
   const ALLCASES = TK.flatMap(t => CASES[t]).concat(TRAPS);
   const caseById = id => ALLCASES.find(c => c.id === id);
 
-  /* ───────── 길에서 만나는 사람들 (실업자일까?) ───────── */
   /* 인구 조사(5장) — 고용 센터 앞 광장의 8명. ans: emp 취업자 · unemp 실업자 · non 비경제활동인구 */
   const NPCS = [
     { id: 'alba', x: 925, y: 622, e: '🧑‍🎓', who: '주말 알바 대학생', shirt: '#3a86ff', ans: 'emp', lines: ['나 대학생이야. 주말마다 편의점에서 알바해서 용돈 벌어!'], hint: '학생이긴 한데… 지금 돈 버는 일을 하고 있지 않아?', why: '학생이어도 돈을 받고 일하고 있으면 취업자예요. 짧은 시간이어도 일하면 취업자!' },
