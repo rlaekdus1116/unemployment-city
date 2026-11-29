@@ -46,7 +46,7 @@ window.UC = (function () {
     { n: 2, name: '2장 AI 콜센터', place: '콜센터', t: 'st', min: 4, at: '5:00' },
     { n: 3, name: '3장 동네 식당', place: '근로 식당', t: 'cy', min: 4, at: '9:00' },
     { n: 4, name: '4장 고용 센터', place: '고용 센터', t: 'fr', min: 5, at: '13:00' },
-    { n: 5, name: '실업 상담소', place: '실업 상담소', min: 5, at: '18:00' },
+    { n: 5, name: '인구 조사·상담소', place: '고용 센터 앞', min: 5, at: '18:00' },
     { n: 6, name: '엔딩', place: '', min: 2, at: '23:00' }
   ];
 
@@ -91,11 +91,11 @@ window.UC = (function () {
          ['🏊', '여름이 끝나 야외 수영장 안전요원 일이 끝났어요']]
   };
   const TRAP_RAW = [
-    ['🧑‍🎓', '학교에 다니며 공부만 하는 중학생이에요'],
-    ['👴', '은퇴하고 일할 생각 없이 쉬고 있어요'],
-    ['🛌', '일할 생각이 전혀 없어서 그냥 쉬고 있어요'],
-    ['👩‍💻', '회사에 잘 다니고 있고, 주말엔 수영을 배워요'],
-    ['📚', '대학에 다니며 공부에만 집중하고 있어요']
+    ['🧑‍🎓', '대학생인데 주말마다 편의점에서 알바를 해요'],
+    ['👩‍💼', '육아휴직 중이고, 휴직이 끝나면 다니던 회사로 돌아가요'],
+    ['🤓', '공무원 시험 공부만 하고 있어요. 원서는 내년에 낼 거예요'],
+    ['🧔', '1년 넘게 일을 찾다가 지쳐서 이제는 안 찾아요'],
+    ['👦', '엄마 가게에서 월급 없이 매일 4시간씩 일을 도와요']
   ];
   const CASES = {};
   TK.forEach(t => { CASES[t] = CASE_RAW[t].map(([e, x], i) => ({ id: t + i, t, e, x })); });
@@ -104,13 +104,18 @@ window.UC = (function () {
   const caseById = id => ALLCASES.find(c => c.id === id);
 
   /* ───────── 길에서 만나는 사람들 (실업자일까?) ───────── */
+  /* 인구 조사(5장) — 고용 센터 앞 광장의 8명. ans: emp 취업자 · unemp 실업자 · non 비경제활동인구 */
   const NPCS = [
-    { id: 'stu', x: 608, y: 850, e: '🧑‍🎓', who: '중학생', shirt: '#3a86ff', ans: 'no', lines: ['나? 중학교 2학년! 지금은 학교 다니면서 공부하는 중이야.', '일은 어른 되면 할 거야. 지금은 일자리를 구하고 있지 않아.'], why: '학생은 지금 일자리를 구하고 있지 않아요. 일할 의사가 없으면 실업자가 아니에요.' },
-    { id: 'old', x: 1000, y: 128, e: '👴', who: '공원 할아버지', shirt: '#8d99ae', ans: 'no', lines: ['허허, 나는 30년 일하고 작년에 은퇴했다네.', '이제 일할 생각은 없고, 공원 산책이 제일 좋아.'], why: '은퇴해서 일할 생각이 없으면 실업자가 아니에요.' },
-    { id: 'lazy', x: 212, y: 248, e: '🛌', who: '쉬는 청년', shirt: '#6c757d', ans: 'no', lines: ['일? 음… 딱히 할 생각 없어. 그냥 쉬는 중이야.', '일자리를 알아본 적도 없고, 알아볼 생각도 없어.'], why: '일할 능력이 있어도 일할 의사가 없으면 실업자가 아니에요.' },
-    { id: 'work', x: 1500, y: 398, e: '👩‍💻', who: '퇴근하는 회사원', shirt: '#2a9d8f', ans: 'no', lines: ['방금 퇴근했어요! 회사는 5년째 잘 다니고 있어요.', '주말엔 수영을 배우러 다녀요.'], why: '이미 일하고 있는 사람은 취업자예요. 실업자가 아니에요.' },
-    { id: 'seek', x: 940, y: 652, e: '🙋', who: '면접 보러 가는 누나', shirt: '#e76f51', ans: 'yes', lines: ['지난달에 회사를 그만뒀어. 나한테 더 맞는 곳을 찾고 싶어서.', '오늘도 면접이 두 군데야. 일하고 싶은데 아직 자리를 못 구했어!'], why: '일할 능력도 의사도 있는데 아직 일자리가 없으니 실업자예요. (스스로 찾는 중 → 마찰적 실업)' }
+    { id: 'alba', x: 925, y: 622, e: '🧑‍🎓', who: '주말 알바 대학생', shirt: '#3a86ff', ans: 'emp', lines: ['나 대학생이야. 주말마다 편의점에서 알바해서 용돈 벌어!'], hint: '학생이긴 한데… 지금 돈 버는 일을 하고 있지 않아?', why: '학생이어도 돈을 받고 일하고 있으면 취업자예요. 짧은 시간이어도 일하면 취업자!' },
+    { id: 'fam', x: 1005, y: 690, e: '👦', who: '엄마 가게 돕는 아들', shirt: '#ff8fc4', ans: 'emp', lines: ['엄마 분식집에서 매일 4시간씩 일을 도와. 월급은 따로 안 받아.'], hint: '돈은 안 받지만, 가족 가게에서 매일 일하고 있잖아?', why: '월급을 따로 안 받아도 가족이 하는 가게에서 일주일에 18시간 넘게 일을 도우면 취업자로 세요.' },
+    { id: 'leave', x: 1105, y: 690, e: '👩‍💼', who: '육아휴직 중인 회사원', shirt: '#2f3f6b', ans: 'emp', lines: ['아기 키우느라 1년 육아휴직 중이야. 휴직 끝나면 다니던 회사로 돌아가!'], hint: '지금은 쉬지만, 돌아갈 직장이 있지 않아?', why: '잠깐 쉬고 있어도 돌아갈 직장이 있으면(일시 휴직) 취업자예요.' },
+    { id: 'seek', x: 1185, y: 622, e: '🙋', who: '면접 다니는 누나', shirt: '#e76f51', ans: 'unemp', lines: ['더 맞는 회사를 찾으려고 지난달에 회사를 그만뒀어. 오늘도 면접이 두 군데!'], hint: '스스로 그만뒀어도, 지금 일자리를 찾고 있잖아?', why: '스스로 그만뒀어도 지금 일자리를 찾고 있는데 못 구했으면 실업자예요. (마찰적 실업)' },
+    { id: 'grad', x: 1185, y: 690, e: '🧑‍💼', who: '이력서 쓰는 졸업생 형', shirt: '#eef2f7', ans: 'unemp', lines: ['올해 대학을 졸업했어. 매일 이력서를 넣는데 아직 연락이 없네…'], hint: '한 번도 일한 적은 없지만, 일자리를 찾고 있잖아?', why: '한 번도 일한 적이 없어도, 일자리를 찾고 있는데 못 구했으면 실업자예요.' },
+    { id: 'exam', x: 925, y: 690, e: '🤓', who: '공무원 시험 준비생', shirt: '#8a5cd9', ans: 'non', lines: ['공무원이 되려고 학원에서 시험 공부만 해. 원서는 내년에 넣을 거야.'], hint: '일하고 싶은 마음은 있지만, 지금 일자리를 찾고(원서를 넣고) 있어?', why: '일하고 싶은 마음이 있어도 지금 일자리를 찾고 있지 않으면 비경제활동인구예요.' },
+    { id: 'home', x: 1005, y: 622, e: '👩', who: '집안일 하는 주부', shirt: '#34a853', ans: 'non', lines: ['아이 둘 키우고 집안일 하느라 하루가 정말 바빠! 밖에서 일할 계획은 없어.'], hint: '바쁘긴 하지만 돈 버는 일일까? 일자리를 찾고 있어?', why: '집안일·육아는 바쁘지만 돈 버는 일이 아니고, 일자리도 찾지 않으니 비경제활동인구예요.' },
+    { id: 'quit', x: 1105, y: 622, e: '🧔', who: '구직을 포기한 아저씨', shirt: '#6c757d', ans: 'non', lines: ['다니던 공장이 문을 닫고 1년 넘게 일을 찾았어. 이젠 지쳐서… 안 찾아.'], hint: '일하고 싶은 마음은 있어도, 지금 일자리를 찾고 있어?', why: '일하고 싶어도 지금 일자리를 찾지 않으면 실업자가 아니라 비경제활동인구(구직 단념자)예요. 그래서 실업률에 안 잡혀요!' }
   ];
+  const CEN = { emp: { x: '취업자', e: '💰', c: '#2a9d8f' }, unemp: { x: '실업자', e: '🔍', c: '#ff4d6d' }, non: { x: '비경제활동인구', e: '🏠', c: '#8d99ae' } };
   /* ───────── 진행판 지도용 건물 목록 ───────── */
   const MAP = { W: 1664, H: 1152, bx: [[0, 320], [448, 768], [896, 1216], [1344, 1664]], by: [[0, 256], [384, 704], [832, 1152]],
     b: [[30, 30, 120, 96, '집'], [488, 26, 240, 150, 'AI 콜센터'], [20, 404, 290, 280, '배추 농장'], [478, 414, 160, 126, '식당'], [936, 420, 240, 170, '고용 센터'], [936, 900, 240, 160, '실업 상담소'], [912, 16, 288, 224, '공원'], [478, 872, 260, 130, '학교'], [30, 872, 260, 200, '공장'], [1374, 414, 260, 250, '아파트'], [1374, 30, 260, 130, '상점가'], [478, 590, 270, 86, '마트'], [1374, 872, 260, 238, '시장']] };
@@ -307,7 +312,7 @@ window.UC = (function () {
   em('walk', '🚶'); em('talk', '💬'); em('bulb', '💡 🤔 🧪'); em('gold', '🥇'); em('silver', '🥈'); em('bronze', '🥉'); em('clock', '⏰ ⏱️ ⏱ ⏳'); em('lock', '🔒'); em('unlock', '🔓'); em('pencil', '✍️ ✍'); em('eye', '👀'); em('pill', '💊');
   em('tag', '🏷️ 🏷'); em('play', '▶️ ▶ ⏭️ ⏭ ⏩'); em('left', '⬅️ ⬅'); em('right', '➡️ ➡'); em('back', '↩️ ↩'); em('money', '💰 💸'); em('house', '🏠 🏪'); em('flag', '🏁'); em('pad', '🎮'); em('map', '🗺️ 🗺');
   em('people', '👥 🧑‍🔧'); em('broom', '🧹'); em('down', '📥'); em('star', '✨ ⭐ 🎉 💪 🎯 🎖️ 🎖'); em('crown', '👑 🏆'); em('sprout', '🌱'); em('warn', '⚠️ ⚠'); em('q', '❓');
-  em('person', '🙍 🙎 🧓 👨 👩 🧑 👵 👦 👧 🧔 👴 🙋 🛌'); em('dotR', '🟥 🔴'); em('dotB', '🟦 🔵'); em('dotY', '🟡'); em('dotN', '🟤'); em('dotG', '🟢');
+  em('person', '🙍 🙎 🧓 👨 👩 🧑 👵 👦 👧 🧔 👴 🙋 🛌 🤓'); em('dotR', '🟥 🔴'); em('dotB', '🟦 🔵'); em('dotY', '🟡'); em('dotN', '🟤'); em('dotG', '🟢');
   const iconName = e => EMO[e] || EMO[e.replace(/️/g, '')] || EMO[[...e][0]] || null;
   const paths = (name) => (ICON[name] || []).map(([d, f, s]) => `<path d="${d}" fill="${f || 'none'}" stroke="${s || '#1b1b1b'}"/>`).join('');
   const back = (name) => (ICON[name] || []).map(([d, f]) => `<path d="${d}" fill="${f ? '#fff' : 'none'}"/>`).join('');
@@ -320,17 +325,25 @@ window.UC = (function () {
 
   /* ───────── ✎ 손그림 얼굴 (대사 창 · 손님) ───────── */
   const FACES = {
-    '🧑': { hat: 'cap', shirt: '#ff3b4e' }, '🤔': { hat: 'cap', shirt: '#ff3b4e', mood: 'think' }, '😎': { hat: 'cap', shirt: '#ff3b4e', mood: 'cool' }, '😨': { hat: 'cap', shirt: '#ff3b4e', mood: 'shock' },
+    '🧑': { robot: 1 }, '🤔': { robot: 1, mood: 'think' }, '😎': { robot: 1, mood: 'cool' }, '😨': { robot: 1, mood: 'shock' },
     '👩‍🌾': { style: 'long', hat: 'straw', shirt: '#34a853' }, '🥶': { style: 'long', hat: 'straw', shirt: '#34a853', mood: 'cold' }, '👨‍🌾': { hat: 'straw', shirt: '#3f7fd9', hair: '#777', beard: 1 },
     '👩‍💼': { style: 'bun', hat: 'headset', shirt: '#2f3f6b' }, '😔': { style: 'bun', hat: 'headset', shirt: '#2f3f6b', mood: 'sad' }, '👩‍💻': { style: 'long', glasses: 1, shirt: '#8a5cd9', hair: '#6b3a1c' },
     '👨‍🍳': { hat: 'chef', shirt: '#fff' }, '😞': { hat: 'chef', shirt: '#fff', mood: 'sad' }, '🧑‍🦱': { style: 'curly', shirt: '#ff8fc4', mood: 'sad' }, '🧑‍💼': { shirt: '#eef2f7', tie: 1 },
-    '👩‍⚖️': { style: 'bun', glasses: 1, shirt: '#2a7d4f' }, '🧑‍🎓': { hat: 'grad', shirt: '#3a86ff' }, '👴': { style: 'old', hair: '#bbb', shirt: '#8d99ae', beard: 1 }, '🛌': { style: 'messy', shirt: '#6c757d', mood: 'flat' }, '🙋': { style: 'long', shirt: '#e76f51', hair: '#2b1d14' }
+    '👩‍⚖️': { style: 'bun', glasses: 1, shirt: '#2a7d4f' }, '🧑‍🎓': { hat: 'grad', shirt: '#3a86ff' }, '👴': { style: 'old', hair: '#bbb', shirt: '#8d99ae', beard: 1 }, '🛌': { style: 'messy', shirt: '#6c757d', mood: 'flat' }, '🙋': { style: 'long', shirt: '#e76f51', hair: '#2b1d14' }, '👦': { style: 'short', shirt: '#ff8fc4' }, '🤓': { style: 'messy', glasses: 1, shirt: '#8a5cd9' }, '👩': { style: 'bun', shirt: '#34a853', hair: '#6b3a1c' }, '🧔': { hair: '#555', beard: 1, shirt: '#6c757d', mood: 'sad' }
   };
   function face(key, seed) {
     let f = FACES[key];
     if (!f) { if (seed == null) return ''; const r = n => (Math.abs(Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453) % 1);       // 무작위 손님
       f = { style: ['short', 'long', 'curly', 'bun', 'messy', 'old'][Math.floor(r(1) * 6)], hair: ['#2b1d14', '#6b3a1c', '#111', '#a8632a', '#999'][Math.floor(r(2) * 5)], shirt: ['#3a86ff', '#ff006e', '#8338ec', '#fb5607', '#2a9d8f', '#ffbe0b'][Math.floor(r(3) * 6)], skin: ['#ffd9b0', '#f1c9a5', '#e2ac84'][Math.floor(r(4) * 3)], glasses: r(5) < .25 }; }
     const skin = f.mood === 'cold' ? '#cfe3f5' : f.skin || '#ffd9b0', hair = f.hair || '#3a2a1c', P = (d, fill, st) => `<path d="${d}" fill="${fill || 'none'}" stroke="${st || '#1b1b1b'}"/>`;
+    if (f.robot) {                      // 근로: 학생 로봇
+      const C = '#6ff3ff', m = f.mood || 'smile';
+      let r = P('M8 66q2-18 24-18t24 18z', '#3a86ff') + P('M27 49l5 4 5-4-5 9z', '#ff4d6d') + P('M32 12V5', null, '#8a94a6') + P('M32 0a3.200 3.200 0 1 0 .1 0z', '#ffd23f')
+        + P('M7 23h5v11H7zM52 23h5v11h-5z', '#4fd6e8') + P('M19 11h26q7 0 7 7v20q0 7-7 7H19q-7 0-7-7V18q0-7 7-7z', '#f4f6fa') + P('M20 16h24q4 0 4 4v15q0 4-4 4H20q-4 0-4-4V20q0-4 4-4z', '#1f2a44');
+      r += m === 'cool' ? P('M20 23h10v5H20zM34 23h10v5H34z', C, C) : m === 'shock' ? P('M25 21a4 4 0 1 0 .1 0zM39 21a4 4 0 1 0 .1 0z', null, C) : m === 'think' ? P('M22 25h6', null, C) + P('M39 22a2.500 3.500 0 1 0 .1 0z', C, C) : P('M25 21a2.500 3.500 0 1 0 .1 0zM39 21a2.500 3.500 0 1 0 .1 0z', C, C);
+      r += m === 'shock' ? P('M32 31a2 2.500 0 1 0 .1 0z', null, C) : m === 'think' ? P('M28 34h8', null, C) : P('M27 32q5 4 10 0', null, C);
+      return `<svg class="ic face" viewBox="-3 -3 70 72" aria-hidden="true"><g filter="url(#wob)" stroke-linecap="round" stroke-linejoin="round"><g stroke-width="8">${r.replace(/fill="[^"]*"/g, 'fill="#fff"').replace(/stroke="[^"]*"/g, 'stroke="#fff"')}</g><g stroke-width="2.6">${r}</g></g></svg>`;
+    }
     let s = P('M8 66q2-18 24-18t24 18z', f.shirt || '#5aa9ff') + (f.tie ? P('M32 48l-4 4 4 12 4-12z', '#e23b3b') : '') + P('M32 11q17 0 17 18q0 18-17 18T15 29q0-18 17-18z', skin);
     const st = f.style || 'short';
     if (st === 'long') s += P('M14 30q-4 12 1 22l5-20zM50 30q4 12-1 22l-5-20z', hair);
@@ -378,6 +391,6 @@ window.UC = (function () {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const won = n => '₩' + Math.round(n).toLocaleString('ko-KR');
 
-  return { TEACHER_CODE, TYPES, TK, NONE, tinfo, CAUSES, POLICIES, CHAPTERS, CASES, TRAPS, ALLCASES, caseById, JOBS,
+  return { TEACHER_CODE, TYPES, TK, NONE, tinfo, CAUSES, POLICIES, CHAPTERS, CEN, CASES, TRAPS, ALLCASES, caseById, JOBS,
            makeStore, shuffle, pick, rnd, esc, won, Radio, NPCS, MAP, hasKey: !!FIREBASE_CONFIG.apiKey, ICON, icon, iconName, drawIcon, face, FACES, handDrawn };
 })();

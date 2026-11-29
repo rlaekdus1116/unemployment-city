@@ -27,12 +27,12 @@ const LS = {
 
 /* ───────── 상태 ───────── */
 let S = {}, me = null, P = null, stateWaiters = [];
-const fresh = () => ({ ch: 0, step: 0, money: 300000, rec: {}, job: null, quiz: { ok: 0, n: 0 }, cs: {}, fx: {}, done: false, emp: 0, npc: {}, essay: null });
+const fresh = () => ({ ch: 0, step: 0, money: 300000, rec: {}, job: null, quiz: { ok: 0, n: 0 }, cs: {}, fx: {}, done: false, emp: 0, npc: {}, essay: null, stars: {}, cen: null });
 const sec = s => (S.fast ? s / 2 : s);                          // 빨리 감기
 function save(extra = {}) {
   if (!me) return Promise.resolve();
   const doc = JSON.parse(JSON.stringify({ name: me.name, ch: P.ch, step: P.step, money: P.money, rec: P.rec, job: P.job,
-    quiz: P.quiz, cs: P.cs, fx: P.fx, done: P.done, emp: P.emp, npc: P.npc, essay: P.essay, seen: Date.now(), ...extra }));          // undefined 값 제거 (Firestore 오류 방지)
+    quiz: P.quiz, cs: P.cs, fx: P.fx, done: P.done, emp: P.emp, npc: P.npc, essay: P.essay, stars: P.stars || {}, cen: P.cen ?? null, seen: Date.now(), ...extra }));          // undefined 값 제거 (Firestore 오류 방지)
   return Promise.resolve(store.setPlayer(me.id, doc)).catch(e => console.warn(e));
 }
 const nextState = () => new Promise(r => stateWaiters.push(r));
@@ -83,7 +83,7 @@ function hud() {
   $('#money').textContent = won(P.money);
   const pct = clamp(P.money / 1200000 * 100, 3, 100);
   $('#gauge i').style.width = pct + '%'; $('#gauge').classList.toggle('low', P.money < 200000);
-  $('#badges').innerHTML = TK.map(k => `<b class="${P.rec[k]?.clear ? 'on' : ''}" title="${TYPES[k].name}">★</b>`).join('');
+  $('#badges').innerHTML = TK.map(k => `<b class="${P.rec[k]?.clear ? 'on' : ''}" title="${TYPES[k].name}">${TYPES[k].name[0]}</b>`).join('');
   $('#xp i').style.width = TK.filter(k => P.rec[k]?.clear).length * 25 + '%';
 }
 function addMoney(d, label) {
@@ -113,7 +113,7 @@ let newsT = null;
 function news(text) {
   const n = $('#news'); n.querySelector('span').textContent = text; n.classList.add('on'); beep('news'); UC.Radio.duck(4200 / SPEED);
   clearTimeout(newsT); newsT = setTimeout(() => n.classList.remove('on'), 6500 / SPEED);
-  try { if (UC.Radio.cur >= 0 && !muted && window.speechSynthesis) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance('종암 실업 뉴스. ' + text); u.lang = 'ko-KR'; u.rate = 1.08; speechSynthesis.speak(u); } } catch (e) {}
+  try { if (!muted && SPEED <= 1 && window.speechSynthesis) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance('종암 실업 뉴스. ' + text); u.lang = 'ko-KR'; u.rate = 1.08; speechSynthesis.speak(u); } } catch (e) {}
 }
 let talkBusy = false;          // 행인과 대화 중이면 미션 대사는 잠깐 기다림
 /* 미션 완료 화면: 제목 + 기록 줄 + 메달 */
@@ -219,7 +219,7 @@ const City = (() => {
 
   const pl = { x: SPOT.home[0], y: SPOT.home[1], a: 0, walk: 0, taxi: false, moving: false, down: 0, inv: 0, kx: 0, ky: 0, spin: 1 };
   const PLACE = { home: '근로네 집', mail: '우체통', farm: '배추 농장', call: 'AI 콜센터', rest: '근로 식당', center: '고용 센터', counsel: '실업 상담소' };
-  let destName = '', route = [], routeT = 0, onHurt = null, shake = 0;
+  let destName = '', route = [], routeT = 0, onHurt = null, shake = 0, items = [], onPick = null;
   /* 길 안내(GPS) — 도로 가운데 선을 따라 가장 짧은 길 */
   const RX = VR.map(([a, b]) => (a + b) / 2), RY = HR.map(([a, b]) => (a + b) / 2);
   function snapRoad(x, y) { let s = null; RX.forEach(v => { const d = Math.abs(x - v); if (!s || d < s.d) s = { d, p: [v, clamp(y, 0, H)] }; }); RY.forEach(h => { const d = Math.abs(y - h); if (d < s.d) s = { d, p: [clamp(x, 0, W), h] }; }); return s.p; }
@@ -241,7 +241,7 @@ const City = (() => {
   let target = null, onArrive = null, paused = false, fx = { snow: false, shutter: false, night: false, rain: false }, caption = '';
   const AR = { x0: 6000, y0: 200, x1: 6288, y1: 424, st: [0, 1, 2, 3].map(i => [6048 + i * 64, 238]), tb: [0, 1, 2, 3, 4, 5].map(i => [6060 + (i % 3) * 84, 316 + Math.floor(i / 3) * 66]) };   // 식당 안 (지도 밖)
   AR.obst = [{ x: AR.x0, y: AR.y0, w: 288, h: 20 }, ...AR.tb.map(([x, y]) => ({ x: x - 15, y: y - 12, w: 30, h: 24 }))];
-  let talkCam = false, talkOff = null, arena = null, frozen = false, onNear = null, nearId = null; const npcOk = {};
+  let talkCam = false, talkOff = null, arena = null, frozen = false, onNear = null, nearId = null, npcShow = false; const npcOk = {};
   let joy = null, keys = {}, vw = 0, vh = 0, dpr = 1, scale = 1, camX = 0, camY = 0, ccx = 0, ccy = 0, last = performance.now(), tick = 0;
   const flakes = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), s: .4 + Math.random() }));
   const smoke = Array.from({ length: 8 }, (_, i) => ({ t: i / 8 }));
@@ -313,6 +313,7 @@ const City = (() => {
     if (frozen) mx = my = 0;
     const rr = pl.drive ? 20 : 13;
     if (pl.inv > 0) pl.inv -= dt;
+    if (pl.cast > 0) { pl.cast -= dt; const cb = $('#cast'); cb.classList.toggle('on', pl.cast > 0 && !pl.down && !arena); cb.lastChild.textContent = Math.ceil(pl.cast) + '초'; }
     if (pl.down > 0) {                  // 차에 치여 날아감 → 쓰러졌다 일어남
       pl.down -= dt; pl.moving = false; const f = Math.exp(-3.2 * dt); pl.kx *= f; pl.ky *= f;
       const nx = pl.x + pl.kx * dt, ny = pl.y + pl.ky * dt; if (!hit(nx, pl.y, 13)) pl.x = nx; else pl.kx *= -.4; if (!hit(pl.x, ny, 13)) pl.y = ny; else pl.ky *= -.4;
@@ -326,24 +327,25 @@ const City = (() => {
       if (mx || my) {
         const m = Math.min(1, Math.hypot(mx, my)); camYaw += mx * 1.9 * dt;
         const fw = -my, sd = mx * .5, vx = Math.cos(camYaw) * fw - Math.sin(camYaw) * sd, vy = Math.sin(camYaw) * fw + Math.cos(camYaw) * sd, vm = Math.hypot(vx, vy);
-        if (vm > .12) { const sp = (pl.drive ? 340 : 128) * dt * m; pl.a = Math.atan2(vy, vx); pl.walk += dt * 11; pl.moving = true;
+        if (vm > .12) { const sp = (pl.drive ? 340 : pl.cast > 0 ? 80 : 128) * dt * m; pl.a = Math.atan2(vy, vx); pl.walk += dt * 11; pl.moving = true;
           const nx = pl.x + vx / vm * sp, ny = pl.y + vy / vm * sp; if (!hit(nx, pl.y, rr)) pl.x = nx; if (!hit(pl.x, ny, rr)) pl.y = ny; }
       }
     } else if (mx || my) {
-      const m = Math.hypot(mx, my), sp = (pl.drive ? 430 : 215) * dt; mx /= m; my /= m; pl.a = Math.atan2(my, mx); pl.walk += dt * 11;
+      const m = Math.hypot(mx, my), sp = (pl.drive ? 430 : pl.cast > 0 ? 130 : 215) * dt; mx /= m; my /= m; pl.a = Math.atan2(my, mx); pl.walk += dt * 11;
       const nx = pl.x + mx * sp, ny = pl.y + my * sp;
       if (!hit(nx, pl.y, rr)) pl.x = nx; if (!hit(pl.x, ny, rr)) pl.y = ny;
     }
     if (!pl.drive && !pl.taxi && !pl.down) { const ws = Math.floor(pl.walk / Math.PI); if (ws !== pl.ws) { pl.ws = ws; beep('step'); } }        // 저벅저벅
     routeT -= dt; if (routeT <= 0) { routeT = .35; makeRoute(); } else if (route.length) route[0] = [pl.x, pl.y];
     if (target && !pl.taxi && !pl.down && Math.hypot(target[0] - pl.x, target[1] - pl.y) < 36) { const f = onArrive; target = null; onArrive = null; route = []; f && f(); }
+    if (items.length && onPick && !arena && !pl.taxi) items.forEach((it, i) => { if (!it.got && Math.hypot(it.x - pl.x, it.y - pl.y) < (pl.drive ? 44 : 32)) { it.got = 1; onPick(it); } });
     if (onNear) { let id = null; if (!arena && !pl.drive && !pl.taxi) for (const n of UC.NPCS) if (!npcOk[n.id] && Math.hypot(n.x - pl.x, n.y - pl.y) < 52) id = n.id; if (id !== nearId) { nearId = id; onNear(id); } }
     const cpos = c => c.ax === 'x' ? [c.p, c.lane] : [c.lane, c.p], cdir = c => c.ax === 'x' ? [c.dir, 0] : [0, c.dir];
     const sees = (c, x, y, far, wide) => { const [cx0, cy0] = cpos(c), [dx, dy] = cdir(c), ax = (x - cx0) * dx + (y - cy0) * dy, lt = Math.abs((x - cx0) * dy - (y - cy0) * dx); return ax > 0 && ax < far && lt < wide; };
     cars.forEach((c, i) => {
       const len = c.ax === 'x' ? W : H, was = c.stop;
       const seen = !pl.taxi && !pl.drive && !arena && !pl.down && sees(c, pl.x, pl.y, 90, 30);   // 근로가 앞에 있으면: 대부분 멈추지만 가끔은 못 멈춤!
-      if (seen && c.brk == null) { c.brk = frozen || pl.inv > 0 || !onHurt || Math.random() < .55; if (!c.brk) beep('honk'); }
+      if (seen && c.brk == null) { c.brk = frozen || pl.inv > 0 || !onHurt; if (!c.brk) beep('honk'); }
       if (!seen) c.brk = null;
       c.stop = seen && c.brk;
       if (c.stop && !was) beep('honk');
@@ -355,8 +357,8 @@ const City = (() => {
       if (c.p > len + 80) c.p = -80; if (c.p < -80) c.p = len + 80;
       if (!pl.taxi && !pl.drive && !arena) {                                              // 달리는 차에 부딪히면 꽈당 / 멈춘 차 옆구리에 닿으면 밀려남
         const [cx0, cy0] = cpos(c), [dx, dy] = cdir(c), ax = (pl.x - cx0) * dx + (pl.y - cy0) * dy, lt = (pl.x - cx0) * -dy + (pl.y - cy0) * dx, hx = c.len / 2 + 11, hy = 28;
-        if (onHurt && !c.stop && !c.wait && !frozen && !pl.down && !(pl.inv > 0) && Math.abs(ax) < c.len / 2 + 6 && Math.abs(lt) < 22) {
-          const sd = Math.sign(lt || 1); pl.kx = dx * 300 - dy * sd * 190; pl.ky = dy * 300 + dx * sd * 190; pl.down = 1.8; pl.inv = 4.5; pl.spin = sd; shake = .6; c.brk = true;
+        if (onHurt && !c.stop && !c.wait && !frozen && !pl.down && !(pl.inv > 0) && Math.abs(ax) < hx && Math.abs(lt) < hy) {
+          const sd = Math.sign(lt || 1); pl.kx = dx * 300 - dy * sd * 190; pl.ky = dy * 300 + dx * sd * 190; pl.down = 1.8; pl.inv = 4.5; pl.cast = 25; pl.spin = sd; shake = .6; c.brk = true;
           beep('crash'); setTimeout(() => beep('honk'), 250); onHurt();
         }
         if (Math.abs(ax) < hx && Math.abs(lt) < hy) { const push = (hy - Math.abs(lt)) * Math.sign(lt || 1), nx = pl.x + -dy * push, ny = pl.y + dx * push; if (!hit(nx, ny, 13)) { pl.x = nx; pl.y = ny; } }
@@ -467,17 +469,18 @@ const City = (() => {
       const g = cx.createRadialGradient(tx, ty, 4, tx, ty, 34 * pu); g.addColorStop(0, 'rgba(255,210,63,.55)'); g.addColorStop(1, 'rgba(255,210,63,0)'); cx.fillStyle = g; cx.beginPath(); cx.arc(tx, ty, 34 * pu, 0, 7); cx.fill();
       cx.strokeStyle = '#ffd23f'; cx.lineWidth = 5; cx.beginPath(); cx.arc(tx, ty, 24 * pu, 0, 7); cx.stroke(); cx.strokeStyle = '#000'; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(tx, ty, 27 * pu, 0, 7); cx.stroke();
       glow.push({ k: 'dot', x: tx, y: ty, c: '255,210,63', r: 80 }); }
+    items.forEach(it => { if (!it.got) { cx.fillStyle = 'rgba(255,210,63,.3)'; cx.beginPath(); cx.arc(it.x, it.y, 20 + Math.sin(tick * 4) * 3, 0, 7); cx.fill(); label('★', it.x, it.y, 26, '#ffd23f'); } });
     if (route.length > 1) { cx.lineJoin = 'round'; cx.lineCap = 'round';
       [[16, 'rgba(0,0,0,.55)'], [9, '#ffd23f']].forEach(([w, c]) => { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); route.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); });
       cx.strokeStyle = '#fff6c2'; cx.lineWidth = 3; cx.setLineDash([10, 22]); cx.lineDashOffset = -tick * 60; cx.beginPath(); route.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); cx.setLineDash([]); cx.lineDashOffset = 0; }
     peds.forEach(p => { const x = p.ax === 'x' ? p.p : p.q, y = p.ax === 'x' ? p.q : p.p; person(x, y, p.ax === 'x' ? (p.d > 0 ? 0 : Math.PI) : (p.d > 0 ? Math.PI / 2 : -Math.PI / 2), p.t, p.sk, p.ts, null, .82); });
     cars.forEach(car);
-    UC.NPCS.forEach(n => { person(n.x, n.y, Math.PI / 2, 0, '#f1c9a5', n.shirt, null, 1); cx.fillStyle = '#fff'; cx.strokeStyle = '#000'; cx.lineWidth = 2; cx.beginPath(); cx.arc(n.x, n.y - 34, 13, 0, 7); cx.fill(); cx.stroke(); UC.drawIcon(cx, npcOk[n.id] ? 'check' : 'talk', n.x, n.y - 34, 19); });
+    UC.NPCS.forEach(n => { person(n.x, n.y, Math.PI / 2, 0, '#f1c9a5', n.shirt, null, 1); if (npcShow || npcOk[n.id]) { cx.fillStyle = '#fff'; cx.strokeStyle = '#000'; cx.lineWidth = 2; cx.beginPath(); cx.arc(n.x, n.y - 34, 13, 0, 7); cx.fill(); cx.stroke(); UC.drawIcon(cx, npcOk[n.id] ? 'check' : 'q', n.x, n.y - 34, 19); } });
     if (pl.taxi) car({ ax: 'x', p: pl.x, lane: pl.y, ang: pl.a, c: '#f2c230', taxi: true, len: 62, stop: false });
     else if (pl.drive) car({ ax: 'x', p: pl.x, lane: pl.y, ang: pl.a, c: '#e23b3b', taxi: false, len: 62, stop: false });
     else if (pl.down > 0) { const lie = Math.min(1, (1.8 - pl.down) / .3) * Math.min(1, pl.down / .35); cx.save(); cx.translate(pl.x, pl.y); cx.rotate(pl.spin * lie * 1.4 + (1.8 - pl.down < .5 ? (1.8 - pl.down) * 14 : 0)); cx.scale(1, 1 - lie * .35); person(0, 0, pl.a, 0, '#f1c9a5', '#d62839', '#ffd23f', 1.12); cx.restore();
       for (let k = 0; k < 3; k++) { const a = tick * 5 + k * 2.1; label('★', pl.x + Math.cos(a) * 18, pl.y - 26 + Math.sin(a) * 6, 16, '#ffd23f'); } label('꽈당!', pl.x, pl.y - 52, 22, '#ff4d6d'); }
-    else if (!(pl.inv > 0) || Math.sin(tick * 30) > -.3) person(pl.x, pl.y, pl.a, pl.walk, '#f1c9a5', '#d62839', '#ffd23f', 1.12);
+    else if (!(pl.inv > 0) || Math.sin(tick * 30) > -.3) person(pl.x, pl.y, pl.a, pl.walk, '#f4f6fa', '#3a86ff', '#f4f6fa', 1.12);
     // 높이가 있는 것: 화면 중심에서 먼 것부터
     const tall = [...B.map(b => ({ d: Math.hypot(b.x + b.w / 2 - ccx, b.y + b.h / 2 - ccy), f: () => building(b) })), ...TREES.map(([x, y, p]) => ({ d: Math.hypot(x - ccx, y - ccy), f: () => tree(x, y, p) })), ...LAMPS.map(([x, y]) => ({ d: Math.hypot(x - ccx, y - ccy) + 1, f: () => lamp(x, y) }))];
     tall.sort((a, b) => b.d - a.d).forEach(t => t.f());
@@ -512,6 +515,7 @@ const City = (() => {
     rx.fillStyle = '#23262c'; BX.forEach(([x0, x1]) => BY.forEach(([y0, y1]) => rx.fillRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k)));
     rx.fillStyle = '#3a3e46'; B.forEach(b => rx.fillRect(b.x * k, b.y * k, b.w * k, b.h * k));
     rx.fillStyle = '#2c5a2f'; rx.fillRect(912 * k, 16 * k, 288 * k, 224 * k);
+    items.forEach(it => { if (!it.got) { rx.fillStyle = '#ffd23f'; rx.strokeStyle = '#000'; rx.lineWidth = 2; rx.beginPath(); rx.arc(it.x * k, it.y * k, 6, 0, 7); rx.fill(); rx.stroke(); } });
     if (route.length > 1) { rx.lineJoin = rx.lineCap = 'round'; [[9, '#000'], [5, '#ffd23f']].forEach(([w, c]) => { rx.strokeStyle = c; rx.lineWidth = w; rx.beginPath(); route.forEach(([x, y], i) => i ? rx.lineTo(x * k, y * k) : rx.moveTo(x * k, y * k)); rx.stroke(); }); }
     rx.restore();
     if (target) { const ox = (target[0] - pl.x) * k, oy = (target[1] - pl.y) * k; let dx = ox * Math.cos(rot) - oy * Math.sin(rot), dy = ox * Math.sin(rot) + oy * Math.cos(rot); dx = clamp(dx, -RW / 2 + 16, RW / 2 - 16); dy = clamp(dy, -RH / 2 + 16, RH / 2 - 16);
@@ -638,16 +642,30 @@ const City = (() => {
       const part = (w, h, d, m, x, y, z, pivotTop) => { const p = new T.Group(); p.position.set(x, y, z); const b = shadowed(box(w, h, d, m)); b.position.y = pivotTop ? -h / 2 : 0; p.add(b); g.add(p); return p; };
       part(.72, .78, .42, sm, 0, 1.26, 0); const head = part(.44, .46, .44, km, 0, 1.9, 0);
       const hair = shadowed(box(.48, .2, .48, lam({ color: hat || 0x2b1d14 }))); hair.position.y = .22; head.add(hair);
-      if (RB) { head.children[0].geometry = new T.CylinderGeometry(.31, .31, .5, 20); hair.geometry = new T.CylinderGeometry(.33, .33, .16, 20); hair.position.y = .3;
-        const fc = new T.Mesh(new T.PlaneGeometry(.46, .38), bas({ map: faceT, transparent: true })); fc.position.set(0, 0, .315); head.add(fc); g.scale.setScalar(1.12); }
-      if (hat) { const br = box(.46, .06, .3, lam({ color: hat })); br.position.set(0, .14, .34); head.add(br); }
-      const u = { g, aL: part(.2, .74, .24, sm, -.47, 1.62, 0, 1), aR: part(.2, .74, .24, sm, .47, 1.62, 0, 1), lL: part(.28, .86, .3, pm, -.18, .87, 0, 1), lR: part(.28, .86, .3, pm, .18, .87, 0, 1) };
+      let fc = null; if (RB) { head.children[0].geometry = new T.SphereGeometry(.34, 20, 16); hair.geometry = new T.SphereGeometry(.365, 20, 10, 0, Math.PI * 2, 0, Math.PI * .46); hair.position.y = .03;
+        fc = new T.Mesh(new T.PlaneGeometry(.4, .325), bas({ map: faceT, transparent: true })); fc.position.set(0, -.02, .335); head.add(fc); g.scale.setScalar(1.12); }
+      let br = null; if (hat) { br = box(.46, .06, .3, lam({ color: hat })); br.position.set(0, .14, .34); head.add(br); }
+      const u = { g, head, hair, fc, br, aL: part(.2, .74, .24, sm, -.47, 1.62, 0, 1), aR: part(.2, .74, .24, sm, .47, 1.62, 0, 1), lL: part(.28, .86, .3, pm, -.18, .87, 0, 1), lR: part(.28, .86, .3, pm, .18, .87, 0, 1) };
       [u.aL, u.aR].forEach(a => { const h = box(.18, .16, .2, km); h.position.y = -.8; a.add(h); }); [u.lL, u.lR].forEach(l => { const s = box(.3, .14, .42, lam({ color: 0xf2f2f2 })); s.position.set(0, -.84, .06); l.add(s); });
       scene.add(g); return u;
     }
     const swing = (u, t, amp) => { const s = Math.sin(t) * amp; u.lL.rotation.x = s; u.lR.rotation.x = -s; u.aL.rotation.x = -s * .9; u.aR.rotation.x = s * .9; };
-    const hero = human(0xff3b4e, 0xffd9b0, 0xffd23f, 0x2f6fdb);
-    { const tag = new T.Sprite(new T.SpriteMaterial({ map: tex(cvs(256, 80, g => { g.font = '56px "Jua","Black Han Sans",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 12; g.strokeStyle = '#000'; g.strokeText('근로', 128, 42); g.fillStyle = '#fff'; g.fillText('근로', 128, 42); })), depthWrite: false })); tag.scale.set(1.35, .42, 1); tag.position.y = 2.6; hero.g.add(tag); hero.tag = tag; }
+    const hero = human(0x3a86ff, 0xf4f6fa, 0xffd23f, 0x2b3a67);
+    { /* 근로 = 귀여운 학생 로봇: 네모 화면 얼굴 + 안테나 + 노란 책가방 */
+      const hd = hero.head, wh = lam({ color: 0xf4f6fa }), cy = lam({ color: 0x4fd6e8 }), ye = lam({ color: 0xffd23f, emissive: 0xffa800, emissiveIntensity: .5 });
+      hero.hair.visible = false; if (hero.br) hero.br.visible = false;
+      hd.children[0].geometry = new T.BoxGeometry(.74, .56, .56); hd.children[0].material = wh;
+      const scr = tex(cvs(160, 112, g => { g.fillStyle = '#1f2a44'; g.beginPath(); g.roundRect(4, 4, 152, 104, 22); g.fill(); g.fillStyle = '#6ff3ff'; g.beginPath(); g.ellipse(50, 50, 13, 18, 0, 0, 7); g.ellipse(110, 50, 13, 18, 0, 0, 7); g.fill();
+        g.fillStyle = '#fff'; g.beginPath(); g.arc(55, 43, 4.5, 0, 7); g.arc(115, 43, 4.5, 0, 7); g.fill(); g.strokeStyle = '#6ff3ff'; g.lineWidth = 6; g.lineCap = 'round'; g.beginPath(); g.arc(80, 72, 14, .3, Math.PI - .3); g.stroke();
+        g.fillStyle = 'rgba(255,120,160,.75)'; g.beginPath(); g.ellipse(26, 76, 9, 6, 0, 0, 7); g.ellipse(134, 76, 9, 6, 0, 0, 7); g.fill(); }));
+      if (hero.fc) { hero.fc.geometry = new T.PlaneGeometry(.62, .43); hero.fc.material = bas({ map: scr, transparent: true }); hero.fc.position.set(0, 0, .285); }
+      else { const f = new T.Mesh(new T.PlaneGeometry(.62, .43), bas({ map: scr, transparent: true })); f.position.set(0, 0, .285); hd.add(f); }
+      [-1, 1].forEach(s => { const e = new T.Mesh(new T.CylinderGeometry(.11, .11, .1, 14), cy); e.rotation.z = Math.PI / 2; e.position.set(s * .41, 0, 0); hd.add(e); });
+      const an = new T.Mesh(new T.CylinderGeometry(.025, .025, .26, 8), lam({ color: 0x8a94a6 })); an.position.y = .4; hd.add(an); const tip = new T.Mesh(new T.SphereGeometry(.085, 12, 10), ye); tip.position.y = .56; hd.add(tip);
+      const bag = shadowed(box(.56, .6, .24, lam({ color: 0xffd23f }))); bag.position.set(0, 1.28, -.32); hero.g.add(bag); const pk = box(.34, .2, .05, lam({ color: 0xf0a500 })); pk.position.set(0, 1.16, -.46); hero.g.add(pk);
+      const tie = box(.2, .12, .04, lam({ color: 0xff4d6d })); tie.position.set(0, 1.56, .225); hero.g.add(tie);
+    }
+    { const tag = new T.Sprite(new T.SpriteMaterial({ map: tex(cvs(256, 80, g => { g.font = '56px "Jua","Black Han Sans",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 12; g.strokeStyle = '#000'; g.strokeText('근로', 128, 42); g.fillStyle = '#fff'; g.fillText('근로', 128, 42); })), depthWrite: false })); tag.scale.set(1.35, .42, 1); tag.position.y = 2.85; hero.g.add(tag); hero.tag = tag; }
     for (let i = 0; i < 16; i++) { const cg = new T.Group(), m = bas({ color: 0xffffff, fog: false }); for (let k = 0; k < 4; k++) { const b = box(8 + Math.random() * 10, 3 + Math.random() * 3, 6 + Math.random() * 7, m); b.position.set(k * 6 - 9 + Math.random() * 3, Math.random() * 2, Math.random() * 5); cg.add(b); } cg.position.set(-120 + Math.random() * 350, 48 + Math.random() * 26, -150 + Math.random() * 380); scene.add(cg); }
     const pedU = peds.map(p => human(new T.Color(p.ts), new T.Color(p.sk), null, [0x1d2a44, 0x3b3b3b, 0x5a4632][Math.floor(Math.random() * 3)]));
 
@@ -673,7 +691,7 @@ const City = (() => {
     const emoM = {}, emo = e => emoM[e] || (emoM[e] = new T.SpriteMaterial({ map: tex(cvs(128, 128, g => { g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 7; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); UC.drawIcon(g, UC.iconName(e) || 'talk', 64, 64, 78); })), depthWrite: false }));
     const bubble = (e, s = 1.3) => { const sp = new T.Sprite(emo(e)); sp.scale.setScalar(s); scene.add(sp); return sp; };
     /* 말 걸 수 있는 사람들 */
-    const npcU = UC.NPCS.map(n => { const u = human(new T.Color(n.shirt), 0xf1c9a5, null); u.g.position.set(n.x * U, onBlock(n.x, n.y) ? BH : 0, n.y * U); const b = bubble('💬', 1.2); b.position.set(n.x * U, 3, n.y * U); return { n, u, b }; });
+    const npcU = UC.NPCS.map(n => { const u = human(new T.Color(n.shirt), 0xf1c9a5, null); u.g.position.set(n.x * U, onBlock(n.x, n.y) ? BH : 0, n.y * U); const b = bubble('❓', 1.2); b.position.set(n.x * U, 3, n.y * U); return { n, u, b }; });
     /* 배추밭 게임용 배추 */
     const cabPool = Array.from({ length: 8 }, () => { const m = shadowed(new T.Mesh(new T.IcosahedronGeometry(.62, 0), lam({ color: 0x3fa84c, flatShading: true }))); m.visible = false; m.scale.y = .72; scene.add(m); return m; });
     /* 식당 안 */
@@ -687,9 +705,13 @@ const City = (() => {
       const tm = lam({ color: 0x8b5a2b }), gt = new T.CylinderGeometry(1, 1, .12, 14), gl = new T.CylinderGeometry(.12, .12, .9, 6);
       AR.tb.forEach(([x, y]) => { const t = shadowed(new T.Mesh(gt, tm)); t.position.set(x * U, .95, y * U); scene.add(t); const l = new T.Mesh(gl, darkM); l.position.set(x * U, .45, y * U); scene.add(l); }); }
     const DISH = ['🍜', '🍚', '🥟', '🍲'];
-    AR.st.forEach(([x, y], i) => { const b = bubble(DISH[i], 1.5); b.position.set(x * U, 2.3, (y - 26) * U); });
+    const stB = AR.st.map(([x, y], i) => { const b = bubble(DISH[i], 1.5); b.position.set(x * U, 2.3, (y - 26) * U); return b; });
     const guests = AR.tb.map(([x, y], i) => { const u = human([0x3a86ff, 0xff006e, 0x8338ec, 0xfb5607, 0x2a9d8f, 0xffbe0b][i], [0xe8c39e, 0xc68642, 0xf1d3b3][i % 3], null); u.g.position.set(x * U + 1.5, 0, y * U); u.g.rotation.y = -Math.PI / 2; u.g.visible = false; const b = bubble('🍜', 1.25); b.position.set(x * U, 2.6, y * U); b.visible = false; return { u, b }; });
-    const carryS = bubble('🍜', .95); carryS.visible = false;
+    const carryS = bubble('🍜', 1.5); carryS.visible = false; carryS.material = carryS.material.clone(); carryS.material.depthTest = false; carryS.renderOrder = 9;
+    const legM = hero.lR.children[0].material, castM = lam({ color: 0xffffff }); let castOn = false;
+    const castB = box(.36, .5, .38, lam({ color: 0xf4f4f4 })); castB.position.y = -.58; castB.visible = false; hero.lR.add(castB);
+    const starG = new T.OctahedronGeometry(.55, 0), starM = lam({ color: 0xffd23f, emissive: 0xffa800, emissiveIntensity: .7, flatShading: true });
+    const itemU = Array.from({ length: 12 }, () => { const m = new T.Mesh(starG, starM); m.visible = false; scene.add(m); return m; });
 
     /* 미션 표시 */
     const mk = new T.Group(); { const c = new T.Mesh(new T.CylinderGeometry(1.7, 1.7, 2.4, 28, 1, true), bas({ color: 0xffd23f, transparent: true, opacity: .38, side: T.DoubleSide, depthWrite: false })); c.position.y = 1.2; mk.add(c);
@@ -704,11 +726,11 @@ const City = (() => {
     /* 길 안내 화살표 (바닥) */
     const chevG = new T.BufferGeometry(); chevG.setAttribute('position', new T.Float32BufferAttribute([.75, 0, 0, -.35, 0, -.62, -.05, 0, 0, .75, 0, 0, -.05, 0, 0, -.35, 0, .62], 3));
     const chevM = new T.MeshBasicMaterial({ color: 0xffd23f, side: T.DoubleSide, transparent: true, opacity: .95, depthWrite: false }), chevB = new T.MeshBasicMaterial({ color: 0x000000, side: T.DoubleSide, transparent: true, opacity: .55, depthWrite: false });
-    const chev = Array.from({ length: 130 }, () => { const g = new T.Group(), a = new T.Mesh(chevG, chevB), b = new T.Mesh(chevG, chevM); a.scale.setScalar(1.3); a.position.y = -.005; g.add(a, b); g.visible = false; g.renderOrder = 2; scene.add(g); return g; });
+    const chev = Array.from({ length: 8 }, () => { const g = new T.Group(), a = new T.Mesh(chevG, chevB), b = new T.Mesh(chevG, chevM); a.scale.setScalar(1.3); a.position.y = -.005; g.add(a, b); g.visible = false; g.renderOrder = 2; scene.add(g); return g; });
     function drawRoute() {
-      let n = 0; const GAP = 30, ph = (tick * 70) % GAP; let carry = GAP - ph;
-      for (let i = 1; i < route.length && n < chev.length; i++) { const [ax, ay] = route[i - 1], [bx, by] = route[i], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue; const a = Math.atan2(by - ay, bx - ax);
-        let s = carry; for (; s < L && n < chev.length; s += GAP) { const x = ax + (bx - ax) * s / L, y = ay + (by - ay) * s / L; if (Math.hypot(x - pl.x, y - pl.y) < 34 || Math.hypot(x - route[route.length - 1][0], y - route[route.length - 1][1]) < 30) continue;
+      let n = 0; const GAP = 58, MAXN = 7, ph = (tick * 46) % GAP; let carry = GAP - ph;
+      for (let i = 1; i < route.length && n < MAXN; i++) { const [ax, ay] = route[i - 1], [bx, by] = route[i], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue; const a = Math.atan2(by - ay, bx - ax);
+        let s = carry; for (; s < L && n < MAXN; s += GAP) { const x = ax + (bx - ax) * s / L, y = ay + (by - ay) * s / L; if (Math.hypot(x - pl.x, y - pl.y) < 34 || Math.hypot(x - route[route.length - 1][0], y - route[route.length - 1][1]) < 30) continue;
           const c = chev[n++]; c.visible = true; c.position.set(x * U, (onBlock(x, y) ? BH : 0) + .07, y * U); c.rotation.y = -a; } carry = s - L; }
       for (; n < chev.length; n++) chev[n].visible = false;
     }
@@ -745,12 +767,15 @@ const City = (() => {
       hero.g.visible = !pl.taxi && !pl.drive; taxiU.visible = pl.taxi; myCar.visible = !!pl.drive && !pl.taxi;
       if (pl.taxi) { taxiU.position.set(px, 0, pz); taxiU.rotation.y = -pl.a; }
       if (pl.drive) { myCar.position.set(px, 0, pz); myCar.rotation.y = -pl.a; }
-      npcU.forEach(o => { o.b.position.y = 3 + Math.sin(tick * 4 + o.n.x) * .15; if (npcOk[o.n.id] && o.b.material !== emo('✅')) o.b.material = emo('✅'); });
-      if (carryS.visible) carryS.position.set(px, py + 2.9, pz);
+      npcU.forEach(o => { o.b.visible = npcShow || !!npcOk[o.n.id]; o.b.position.y = 3 + Math.sin(tick * 4 + o.n.x) * .15; if (npcOk[o.n.id] && o.b.material !== emo('✅')) o.b.material = emo('✅'); });
+      if (carryS.visible) carryS.position.set(px, py + 3.25, pz);
       hero.g.position.set(px, py, pz); hero.g.rotation.y = Math.PI / 2 - pl.a; swing(hero, pl.walk, pl.moving ? .75 : 0); if (!pl.moving) { hero.aL.rotation.x *= .8; hero.lL.rotation.x *= .8; }
       if (pl.down > 0) { const e = 1.8 - pl.down, air = e < .55 ? Math.sin(e / .55 * Math.PI) * 1.7 : 0, lie = Math.min(1, e / .35) * Math.min(1, pl.down / .4);
         hero.g.position.y = py + air + lie * .32; hero.g.rotation.z = pl.spin * (lie * Math.PI / 2 + (e < .55 ? e * 9 : 0)); starS.visible = e > .45; starS.position.set(px, py + 1.3 + Math.sin(tick * 8) * .1, pz); starS.material.rotation = tick * 3; }
       else { hero.g.rotation.z = 0; starS.visible = false; hero.g.visible = hero.g.visible && (!(pl.inv > 0) || Math.sin(tick * 30) > -.4); }
+      const cOn = pl.cast > 0; if (cOn !== castOn) { castOn = cOn; hero.lR.children[0].material = cOn ? castM : legM; castB.visible = cOn; }
+      if (cOn) hero.lR.rotation.x = 0;
+      itemU.forEach((m, i) => { const it = items[i]; m.visible = !!it && !it.got; if (m.visible) { m.position.set(it.x * U, (onBlock(it.x, it.y) ? BH : 0) + 1.25 + Math.sin(tick * 3 + i) * .18, it.y * U); m.rotation.y = tick * 2.2; } });
       drawRoute();
       if (target && destName) { if (dName !== destName) { dName = destName; drawDest(destName); } dS.visible = true; dS.position.set(target[0] * U, (onBlock(target[0], target[1]) ? BH : 0) + 8.2 + Math.sin(tick * 3) * .2, target[1] * U); } else dS.visible = false;
       peds.forEach((p, i) => { const u = pedU[i], x = p.ax === 'x' ? p.p : p.q, y = p.ax === 'x' ? p.q : p.p, a = p.ax === 'x' ? (p.d > 0 ? 0 : Math.PI) : (p.d > 0 ? Math.PI / 2 : -Math.PI / 2); u.g.position.set(x * U, onBlock(x, y) ? BH : 0, y * U); u.g.rotation.y = Math.PI / 2 - a; swing(u, p.t * .8, .6); });
@@ -762,7 +787,7 @@ const City = (() => {
       const fxv = Math.cos(camYaw), fzv = Math.sin(camYaw), tall = vh > vw; let dist = (tall ? 11.5 : 8.6) + (pl.drive ? 4 : 0) - (arena ? 2.2 : 0);
       const full = dist; for (let k = 1; k <= 8; k++) { const d = dist * k / 8; if (inside(pl.x - fxv * d * 16, pl.y - fzv * d * 16)) { dist = Math.max(3.2, d - 1.7); break; } }
       cp.set(px - fxv * dist, py + 2.5 + dist * .3, pz - fzv * dist);
-      if (hero.tag) hero.tag.visible = !talkCam;
+      if (hero.tag) hero.tag.visible = !talkCam && !carryS.visible;
       if (talkCam && !arena) {
         if (talkOff == null) { talkOff = 0; for (const o of [.35, -.35, 1.1, -1.1, 1.9, -1.9, 2.7, -2.7]) { const a = pl.a + o; if (!hit(pl.x + Math.cos(a) * 80, pl.y + Math.sin(a) * 80, 26) && !hit(pl.x + Math.cos(a) * 44, pl.y + Math.sin(a) * 44, 20)) { talkOff = o; break; } } }
         const a = pl.a + talkOff; cp.set(px + Math.cos(a) * 5, py + 2.2, pz + Math.sin(a) * 5); cam.position.lerp(cp, Math.min(1, dt * 5));
@@ -781,8 +806,9 @@ const City = (() => {
     return { render, size, mood, reset() { first = true; },
       farmSet(i, it) { const m = cabPool[i]; m.visible = !!it; if (it) { m.position.set(it.x * U, BH + .36, it.y * U); m.material.color.set(it.kind === 'gold' ? 0xffd23f : it.kind === 'bad' ? 0x6b4a2a : 0x3fa84c); } },
       farmDeco(v) { deco = v; cab.visible = v && !fx.snow; },
+      stSet(arr) { stB.forEach((b, i) => { const e = arr ? arr[i] : DISH[i]; b.visible = !!e; if (e) b.material = emo(e); }); },
       restSet(i, order, face) { const g = guests[i]; g.u.g.visible = !!order; g.b.visible = !!order; if (order) g.b.material = emo(order); },
-      carry(e) { carryS.visible = !!e; if (e) carryS.material = emo(e); },
+      carry(e) { carryS.visible = !!e; if (e) { carryS.material.map = emo(e).map; carryS.material.needsUpdate = true; } },
       low() { R.shadowMap.enabled = false; sun.castShadow = false; R.setPixelRatio(1); R.setSize(innerWidth, innerHeight, false); scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); } };
   }
 
@@ -843,10 +869,16 @@ const City = (() => {
     is3D: use3D && !!G3, AR, talkCam(v) { talkCam = v; talkOff = null; },
     pos() { return [pl.x, pl.y]; },
     freeze(v) { frozen = v; if (v) joy = null; },
+    goTo(pt, name) { return new Promise(res => { target = pt.slice(); destName = name || ''; routeT = 0; onArrive = () => { beep('ok'); res(); }; if (SPEED > 1) pl.taxi = true; }); },
+    drive(v) { pl.drive = v; engine(v); }, driving() { return !!pl.drive; },
+    roadSpot() { const c = []; RY.forEach(y => { for (let x = 90; x < W - 60; x += 110) c.push([x, y]); }); RX.forEach(x => { for (let y = 90; y < H - 60; y += 110) c.push([x, y]); });
+      const near = c.filter(p => { const d = Math.hypot(p[0] - pl.x, p[1] - pl.y); return d > 230 && d < 520; }); return rnd(near.length ? near : c); },
+    items(list, fn) { items = (list || []).filter(it => !hit(it.x, it.y, 13)); onPick = fn || null; return items.length; },
     tp(x, y, a) { pl.x = x; pl.y = y; if (a != null) camYaw = pl.a = a; G3 && G3.reset(); },
-    onNear(fn) { onNear = fn; }, onHurt(fn) { onHurt = fn; }, isDown() { return pl.down > 0; }, npcDone(id) { npcOk[id] = 1; nearId = null; },
+    onNear(fn) { onNear = fn; }, onHurt(fn) { onHurt = fn; }, isDown() { return pl.down > 0; }, npcDone(id) { npcOk[id] = 1; nearId = null; }, npcShow(v) { npcShow = v; },
+    blocked(x, y) { return hit(x, y, 13); },
     arena(on) { arena = on ? AR : null; $('#mapBox').style.display = on ? 'none' : ''; if (on) { pl.x = AR.x0 + 102; pl.y = AR.y1 - 18; camYaw = pl.a = -Math.PI / 2; G3 && G3.reset(); } },
-    farmSet(i, it) { G3 && G3.farmSet(i, it); }, farmDeco(v) { G3 && G3.farmDeco(v); }, restSet(i, o) { G3 && G3.restSet(i, o); }, carry(e) { G3 && G3.carry(e); }
+    farmSet(i, it) { G3 && G3.farmSet(i, it); }, farmDeco(v) { G3 && G3.farmDeco(v); }, restSet(i, o) { G3 && G3.restSet(i, o); }, stSet(a) { G3 && G3.stSet(a); }, carry(e) { G3 && G3.carry(e); }
   };
 })();
 if (QS.get('dbg') != null) window.__City = City;
@@ -927,8 +959,10 @@ async function gameRest3D() {
   City.arena(true); closeStage(); gameOn = true; $('#talk').classList.remove('on');
   const DISH = ['🍜', '🍚', '🥟', '🍲'], AR = City.AR, per = [0, 0, 0], RD = sec(60) * 1000 / 3, tb = AR.tb.map(() => ({ order: null, until: 0 })), bar = $('#mgbar');
   const CFG = [{ max: 4, gap: 1700, tv: '📺 점심시간 · 손님 북적북적' }, { max: 2, gap: 5200, tv: '📺 속보: 경기 침체 시작', news: '경기 침체가 시작됐습니다. 사람들이 지갑을 닫고 있습니다.' }, { max: 1, gap: 9000, tv: '📺 속보: 경기 침체 심화', news: '경기 침체가 깊어집니다. 문을 닫는 가게가 늘고 있습니다.' }];
-  bar.innerHTML = `<span class="gt cnt">🍽 <b id="svN">0</b>그릇</span><span class="tv" id="tv"></span><div class="sales"><b></b><b></b><b></b></div><span class="gt tm" id="tm"></span>`; bar.classList.add('on');
-  let carry = null, total = 0;
+  bar.innerHTML = `<span class="gt cnt">🍽 <b id="svN">0</b>그릇</span><span class="hold" id="hold"></span><span class="tv" id="tv"></span><div class="sales"><b></b><b></b><b></b></div><span class="gt tm" id="tm"></span>`; bar.classList.add('on');
+  let carry = null, total = 0, wrongT = -1e9;
+  const NAME = { '🍜': '국수', '🍚': '밥', '🥟': '만두', '🍲': '찌개' }, hold = () => { const h = $('#hold'); h.innerHTML = carry ? `들고 있는 음식 <b>${carry} ${NAME[carry]}</b>` : '빈손 — 주방에서 음식을 집어요'; h.classList.toggle('has', !!carry); };
+  hold();
   for (let round = 0; round < 3; round++) {
     const C = CFG[round]; $('#tv').textContent = C.tv; $('#tv').className = 'tv ' + (round ? 'alert' : ''); if (C.news) news(C.news);
     let lastSpawn = -C.gap;
@@ -938,9 +972,10 @@ async function gameRest3D() {
       if (el - lastSpawn > C.gap && tb.filter(t => t.order).length < C.max) { const free = tb.map((t, i) => i).filter(i => !tb[i].order); if (free.length) { const i = rnd(free); tb[i].order = rnd(DISH); tb[i].until = el + 13000; City.restSet(i, tb[i].order); } lastSpawn = el; }
       const [px, py] = City.pos();
       let best = -1, bd = 31; AR.st.forEach(([x, y], i) => { const d = Math.hypot(x - px, y - py); if (d < bd) { bd = d; best = i; } });
-      if (best >= 0 && carry !== DISH[best]) { carry = DISH[best]; City.carry(carry); beep('tap'); }
-      tb.forEach((t, i) => { const [x, y] = AR.tb[i]; if (t.order && (SPEED > 1 || (carry === t.order && Math.hypot(x - px, y - py) < 42))) {
-        t.order = null; City.restSet(i, null); total++; per[round]++; carry = null; City.carry(null); beep('coin'); fly('+1 서빙!', innerWidth / 2 - 40, innerHeight / 2 - 60); $('#svN').textContent = total; } });
+      if (best >= 0 && carry !== DISH[best]) { carry = DISH[best]; City.carry(carry); beep('tap'); hold(); }
+      tb.forEach((t, i) => { const [x, y] = AR.tb[i]; if (t.order && (SPEED > 1 || (carry === t.order && Math.hypot(x - px, y - py) < 36))) {
+        t.order = null; City.restSet(i, null); total++; per[round]++; carry = null; City.carry(null); hold(); beep('coin'); fly('+1 서빙!', innerWidth / 2 - 40, innerHeight / 2 - 60); $('#svN').textContent = total; }
+        else if (t.order && carry && carry !== t.order && Math.hypot(x - px, y - py) < 34 && el - wrongT > 1500) { wrongT = el; beep('bad'); fly(`이 손님은 ${NAME[t.order]}! (지금: ${NAME[carry]})`, innerWidth / 2 - 130, innerHeight / 2 - 60, '#ff4d6d'); } });
     });
     tb.forEach((t, i) => { t.order = null; City.restSet(i, null); });
     const mx = Math.max(6, ...per); bar.querySelectorAll('.sales b').forEach((b, i) => { b.style.height = (i <= round ? Math.max(4, per[i] / mx * 40) : 4) + 'px'; b.textContent = i <= round ? per[i] : ''; });
@@ -948,6 +983,60 @@ async function gameRest3D() {
   }
   $('#tv').textContent = `📉 매출: ${per[0]} → ${per[1]} → ${per[2]}그릇`; await sleep(2000);
   gameOn = false; bar.classList.remove('on'); City.carry(null); City.arena(false); City.place('rest'); return { served: total, per };
+}
+/* 4장 — 직업 체험(3D): 가게 안에서 직접 뛰어다니는 체험 5종 */
+async function gameShop(key) {
+  const J = JOBS[key], K = {
+    barista:   { t: 'serve', ic: '☕', unit: '잔', mul: 10, how: '계산대에서 커피를 받아 → 커피잔이 뜬 손님에게 가져다줘요' },
+    groomer:   { t: 'chase', ic: '🐶', unit: '마리', mul: 6, how: '강아지 말풍선이 뜬 손님에게 달려가 미용해 줘요' },
+    sorter:    { t: 'sort', ic: '📦', icL: '🔴', icR: '🔵', unit: '개', mul: 8, how: '선반에서 상자를 받아 → 빨강은 왼쪽, 파랑은 오른쪽 직원에게!' },
+    librarian: { t: 'sort', ic: '📚', icL: '📖', icR: '🧪', unit: '권', mul: 8, how: '선반에서 책을 받아 → 이야기책은 왼쪽, 과학책은 오른쪽 사서에게!' },
+    aitrainer: { t: 'sort', ic: '🤖', icL: '⭕', icR: '❌', unit: '개', mul: 8, how: '선반에서 AI의 답을 받아 → 맞는 답은 왼쪽(O), 틀린 답은 오른쪽(X)!' } }[key];
+  await ready(J.e, J.name + ' 체험', K.how);
+  City.arena(true); City.stSet(K.t === 'chase' ? [] : [K.ic, K.ic, K.ic, K.ic]); closeStage(); gameOn = true; $('#talk').classList.remove('on');
+  const AR = City.AR, D = sec(30) * 1000, bar = $('#mgbar'), near = ([x, y], r) => { const [px, py] = City.pos(); return Math.hypot(x - px, y - py) < r; }, atShelf = () => AR.st.some(s => near(s, 31));
+  bar.innerHTML = `<span class="gt cnt">${J.e} <b id="tn">0</b>${K.unit}</span><span class="hold" id="hold" style="white-space:normal"></span><span class="season" style="background:none;border:0"></span><span class="gt tm" id="tm"></span>`; bar.classList.add('on');
+  const hold = (h, has) => { const e = $('#hold'); e.innerHTML = h; e.classList.toggle('has', !!has); };
+  let n = 0, cur = -1, item = null, side = null, wrongT = -1e9, lastAuto = 0;
+  const bump = (d, msg) => { n = Math.max(0, n + d); $('#tn').textContent = n; beep(d > 0 ? 'coin' : 'bad'); fly(msg, innerWidth / 2 - 70, innerHeight / 2 - 70, d > 0 ? undefined : '#ff4d6d'); };
+  const clear = () => AR.tb.forEach((t, i) => City.restSet(i, null));
+  const nextGuest = () => { let k; do k = Math.floor(Math.random() * AR.tb.length); while (k === cur); clear(); cur = k; City.restSet(k, K.ic); };
+  const empty = () => hold(K.t === 'serve' ? '빈손 — 계산대에서 커피를 받아요' : '빈손 — 선반으로 가서 받아요');
+  if (K.t === 'sort') { City.restSet(0, K.icL); City.restSet(2, K.icR); empty(); }
+  else { nextGuest(); K.t === 'serve' ? empty() : hold('강아지 말풍선을 찾아가요'); }
+  await timerLoop(D, (p, el) => {
+    $('#tm').textContent = Math.ceil((D - el) / 1000);
+    if (SPEED > 1) { if (el - lastAuto > 400) { lastAuto = el; bump(1, '+1'); } return; }
+    if (K.t === 'chase') { if (near(AR.tb[cur], 36)) { bump(1, '미용 끝!'); nextGuest(); } }
+    else if (K.t === 'serve') {
+      if (!item && atShelf()) { item = K.ic; City.carry(item); beep('tap'); hold(`들고 있는 것 <b>${K.ic} 커피</b> → 손님에게!`, 1); }
+      if (item && near(AR.tb[cur], 36)) { item = null; City.carry(null); bump(1, '+1 커피!'); nextGuest(); empty(); }
+    } else {
+      if (!item && atShelf()) { side = Math.random() < .5 ? 'L' : 'R'; item = rnd(SORT_ITEMS[key][side]); City.carry(K.ic); beep('tap'); hold(`<b>${esc(item)}</b><br>⬅ ${J.L} · ${J.R} ➡`, 1); }
+      if (item) { const hit = near(AR.tb[0], 36) ? 'L' : near(AR.tb[2], 36) ? 'R' : null;
+        if (hit === side) { item = null; City.carry(null); bump(1, '정답!'); empty(); }
+        else if (hit && el - wrongT > 1500) { wrongT = el; bump(-1, '반대쪽이야!'); } }
+    }
+  });
+  clear(); City.carry(null); City.stSet(null); gameOn = false; bar.classList.remove('on'); City.arena(false); City.place('center');
+  const score = clamp(Math.round(n * K.mul * (S.fast ? 2 : 1)), 0, 100);
+  stage(`<div class="full dim"><div style="font-size:4.5rem">${J.e}</div><div class="gt h1">${J.name}</div><div class="gt y" style="font-size:4.5rem">${score}점</div></div>`);
+  await sleep(1500); closeStage(); return score;
+}
+/* 4장 — 직업 체험(3D): 배달·촬영은 도시를 직접 달려요 */
+async function gameDeliver(key) {
+  const J = JOBS[key], rider = key === 'rider';
+  await ready(J.e, J.name + ' 체험', rider ? '배달차를 몰고 노란 화살표를 따라 손님 집까지! 도착할 때마다 배달 1건' : '촬영차를 몰고 노란 화살표를 따라 촬영 장소까지! 도착할 때마다 사진 1장');
+  closeStage(); gameOn = true; $('#talk').classList.remove('on');
+  const D = sec(30) * 1000, bar = $('#mgbar'); let n = 0, over = false;
+  bar.innerHTML = `<span class="gt cnt">${J.e} <b id="tn">0</b>${rider ? '건 배달' : '장 촬영'}</span><span class="season" style="background:none;border:0"></span><span class="gt tm" id="tm"></span>`; bar.classList.add('on');
+  objective('MISSION 4', rider ? '노란 화살표를 따라 배달하자' : '노란 화살표를 따라 촬영하러 가자'); City.drive(true);
+  (async () => { while (!over) { await City.goTo(City.roadSpot(), rider ? '배달할 집' : '촬영 장소'); if (over) break; n++; $('#tn').textContent = n; beep('coin'); fly(rider ? '배달 완료!' : '찰칵!', innerWidth / 2 - 50, innerHeight / 2 - 80); } })();
+  await timerLoop(D, (p, el) => { $('#tm').textContent = Math.ceil((D - el) / 1000); if (!over && !City.driving()) City.drive(true); });
+  over = true; City.clearTarget(); gameOn = false; bar.classList.remove('on'); City.place('center');
+  const score = clamp(Math.round(n * 14 * (S.fast ? 2 : 1)), 0, 100);
+  stage(`<div class="full dim"><div style="font-size:4.5rem">${J.e}</div><div class="gt h1">${J.name}</div><div class="gt y" style="font-size:4.5rem">${score}점</div></div>`);
+  await sleep(1500); closeStage(); return score;
 }
 const gameRest = () => City.is3D ? gameRest3D() : gameRest2D();
 
@@ -959,7 +1048,7 @@ const CALL_Q = [['pw', '🙍', '비밀번호를 잊어버렸어요!'], ['ship', 
   ['ship', '🧑‍🦱', '배송이 며칠 걸리나요?'], ['fix', '👩‍🦳', '화면이 깨졌는데 고칠 수 있나요?']];
 async function gameCall() {
   await ready('🎧', 'AI 콜센터', '손님 문의에 맞는 안내를 빨리 골라요!');
-  const D = sec(60) * 1000, DA = D * .42; let ok = 0, tsum = 0, ai = 0, phase = 'A', qT = 0, cur = null, lock = false, deck = [], qid = 0, over = false;
+  const DA = sec(26) * 1000, D = DA + (S.fast ? 6000 : 10000); let ok = 0, tsum = 0, ai = 0, phase = 'A', qT = 0, cur = null, lock = false, deck = [], qid = 0, over = false;
   const s = stage(`<div class="mg call"><div class="mgTop"><span class="gt h2">🎧 실업 시티 고객센터</span><span class="sp"></span><span class="gt tm" id="tm"></span></div>
     <div class="lanes"><div class="lane"><div class="s">🧑 근로</div><div class="n gt g" id="meN">0건</div><div class="s" id="meS">평균 -초</div></div>
       <div class="lane ai" id="aiLane"><div class="s">🤖 AI 상담봇</div><div class="n gt" id="aiN" style="color:#d9b8ff">0건</div><div class="s">1건에 0.1초</div></div></div>
@@ -1105,14 +1194,14 @@ async function botChat(R) {
   const q1 = await ask([{ k: 'people', x: '🙋 사람을 만나는 일' }, { k: 'solo', x: '🎧 혼자 집중하는 일' }]);
   await bot('좋아요! 그럼 일하는 모습은요?', 700);
   const q2 = await ask([{ k: 'active', x: '🏃 몸을 움직이는 일' }, { k: 'calm', x: '🪑 차분하게 하는 일' }]);
-  const jobs = [q1 === 'people' ? 'rider' : 'drone', q1 === 'people' ? 'barista' : 'groomer', q2 === 'active' ? 'sorter' : 'librarian'];
+  const jobs = [q1 === 'people' ? (q2 === 'active' ? 'rider' : 'barista') : (q2 === 'active' ? 'drone' : 'groomer'), q2 === 'active' ? 'sorter' : 'librarian'];
   const why = {
     rider: cab >= 8 ? `배추 ${cab}포기를 뽑은 빠른 손이면 배달도 척척!` : '몸을 움직이며 돌아다니는 일이 잘 맞을 거예요', drone: '혼자 집중해서 멋진 장면을 찍는 일이에요',
     barista: sv >= 4 ? `손님 ${sv}그릇을 챙긴 서빙 경험이 딱 맞아요` : '식당에서 손님을 만나 본 경험을 살릴 수 있어요', groomer: '차분히 집중하는 근로 님에게 어울려요',
     sorter: '몸을 움직이며 정확하게 나누는 일이에요', librarian: call >= 4 ? `문의 ${call}건을 정확히 안내한 꼼꼼함이 강점!` : '차분하고 꼼꼼하게 정리하는 일이에요',
     aitrainer: '직업 훈련에서 배운 새 기술을 바로 쓸 수 있어요'
   };
-  if (R.st?.train) jobs.push('aitrainer');
+  if (R.st?.train) jobs[1] = 'aitrainer';          // 직업 훈련을 받았으면 새 기술 직업으로
   await bot(`근로 님에게 맞는 직업 <b>${jobs.length}개</b>를 찾았어요!`, 1100);
   for (const j of jobs) { add('b', `<div class="rec">${JOBS[j].e} ${JOBS[j].name}<small>${why[j]}</small></div>`); await sleep(350); }
   if (R.st?.train) await bot('🎓 <b>직업 훈련 수료증</b>이 있네요! 그래서 <b>AI 트레이너</b>도 추천했어요.', 800);
@@ -1345,7 +1434,7 @@ const CH = {
       async () => {
         objective('MISSION 4', '직업을 하나씩 체험해 보자');
         R.jobs = R.jobs || ['rider', 'barista', 'sorter']; R.scores = R.scores || {};
-        for (const j of R.jobs) { if (R.scores[j] == null) { R.scores[j] = await gameTrial(j); await save(); } }
+        for (const j of R.jobs) { if (R.scores[j] == null) { R.scores[j] = await (!City.is3D ? gameTrial(j) : JOBS[j].mech === 'tap' ? gameDeliver(j) : gameShop(j)); objective('MISSION 4', '직업을 하나씩 체험해 보자'); await save(); } }
         const best = R.jobs.slice().sort((a, b) => R.scores[b] - R.scores[a])[0]; P.job = best; const J = JOBS[best];
         await new Promise(res => {
           const s = stage(`<div class="full dim"><div class="pn stripe" style="display:flex;flex-direction:column;gap:10px;align-items:center">
@@ -1375,8 +1464,15 @@ const CH = {
 
   /* 실업 상담소 */
   5: async () => {
-    if (P.step > 0) City.place('counsel');
+    if (P.step > 2) City.place('counsel'); else if (P.step > 0) City.place('center');
     await runSteps([
+      async () => {
+        objective('MISSION 5', '고용 센터 앞 광장에서 인구 조사를 하자'); await missionCard('MISSION 5', '인구 조사');
+        await say([{ who: '고용 센터 직원', e: '👩‍💼', t: '근로 씨, 취업 축하해요! 첫 업무로 우리 동네 인구 조사를 도와줄래요?' },
+          { who: '고용 센터 직원', e: '👩‍💼', t: '광장에 있는 8명을 만나서 취업자 · 실업자 · 비경제활동인구로 나눠 주세요. 질문은 딱 두 개!' }]);
+        await census();
+      },
+      async () => { objective('MISSION 5', '조사표로 우리 동네 실업률을 계산하자'); await censusRate(); },
       async () => { objective('FINAL MISSION', '노란 화살표를 따라 실업 상담소로 가자'); await missionCard('FINAL MISSION', '실업 상담소'); await City.walkTo('counsel'); },
       async () => {
         objective('FINAL MISSION', '찾아온 사람을 알맞은 창구로 보내자');
@@ -1453,17 +1549,41 @@ function endingEssay() {
 }
 
 /* 길에서 만난 사람에게 말 걸기 — 실업자일까? */
-async function talk(id) {
-  const n = UC.NPCS.find(x => x.id === id);
-  if (!n || talkBusy || gameOn || $('#stage').classList.contains('on') || $('#sub').classList.contains('on')) return;
-  talkBusy = true; City.freeze(true); $('#talk').classList.remove('on');
-  await say(n.lines.map(t => ({ who: n.who, e: n.e, t })), true);
-  const r = await choose({ tag: `${n.e} ${n.who}`, title: '이 사람은 실업자일까?', sub: '실업자 = 일할 능력과 의사가 있는데도 일자리가 없는 사람', cols: 2, correct: n.ans,
-    opts: [{ k: 'yes', e: '⭕', x: '실업자다', c: '#ff4d6d' }, { k: 'no', e: '❌', x: '실업자가 아니다', c: '#8d99ae' }],
-    onWrong: () => n.ans === 'no' ? '이 사람은 지금 일자리를 구하고 있을까? 일할 마음이 있다고 했나?' : '이 사람은 일할 마음이 있고 일자리를 찾는 중이야. 그런데 아직 자리가…?' });
-  await say([{ who: '실업 도감', e: '💡', t: n.why }], true);
-  P.npc[id] = r.ok1 ? 1 : 0; City.npcDone(id); addMoney(r.ok1 ? 20000 : 5000, '관찰 보너스'); save();
-  City.freeze(false); talkBusy = false;
+/* 5장 ① 인구 조사 — 광장의 8명을 찾아가 취업자/실업자/비경제활동인구로 나누기 */
+async function census() {
+  const N = UC.NPCS.length, cnt = () => UC.NPCS.filter(n => P.npc[n.id] != null).length, C = UC.CEN;
+  City.npcShow(true);
+  for (const n of UC.NPCS) {
+    if (P.npc[n.id] != null) continue;
+    objective('MISSION 5', `노란 화살표를 따라 ${n.who}에게 가자 (${cnt() + 1}/${N})`);
+    await City.goTo([n.x, n.y < 656 ? n.y + 34 : n.y - 34], n.who);   // 두 줄 사이 통로로 (도로 쪽 X)
+    talkBusy = true; City.freeze(true);
+    await say(n.lines.map(t => ({ who: n.who, e: n.e, t })), true);
+    const r = await choose({ tag: `인구 조사 ${cnt() + 1}/${N} · ${n.who}`, title: '이 사람은 어디에 들어갈까?',
+      sub: '① 지금 돈 버는 일을 하고 있나? → <b>취업자</b><br>② 아니라면, 일자리를 찾고 있나? → 찾으면 <b>실업자</b> · 안 찾으면 <b>비경제활동인구</b>', correct: n.ans,
+      opts: Object.entries(C).map(([k, v]) => ({ k, e: v.e, x: v.x, c: v.c })), onWrong: () => n.hint });
+    await say([{ who: '실업 도감', e: '💡', t: n.why }], true);
+    P.npc[n.id] = r.ok1 ? 1 : 0; City.npcDone(n.id); addMoney(r.ok1 ? 20000 : 5000, '조사 수당'); await save();
+    talkBusy = false; City.freeze(false);
+  }
+  City.npcShow(false);
+}
+/* 5장 ② 조사표로 실업률 계산 + 구직 단념 반전 */
+async function censusRate() {
+  const c = k => UC.NPCS.filter(n => n.ans === k).length, E = c('emp'), U = c('unemp'), X = c('non'), A = E + U, pc = (a, b) => Math.round(a / b * 100) + '%';
+  const staff = '고용 센터 직원', se = '👩‍💼';
+  await say([{ who: staff, e: se, t: `조사 끝! 취업자 ${E}명, 실업자 ${U}명, 비경제활동인구 ${X}명이에요.` },
+    { who: staff, e: se, t: '일하는 사람(취업자)과 일자리를 찾는 사람(실업자)을 합쳐서 "경제활동인구"라고 해요. 실업률은 그중 실업자의 비율이에요.' }]);
+  const r1 = await choose({ tag: '실업률 계산 ①', title: '경제활동인구는 몇 명일까?', sub: '경제활동인구 = 취업자 + 실업자', correct: 'a',
+    opts: [{ k: 'a', x: A + '명' }, { k: 'b', x: (A + X) + '명' }, { k: 'c', x: E + '명' }], onWrong: () => '비경제활동인구는 빼고, 일하는 사람(취업자)과 일자리를 찾는 사람(실업자)을 더해요!' });
+  const r2 = await choose({ tag: '실업률 계산 ②', title: '우리 동네 실업률은?', sub: `실업률 = 실업자 ${U}명 ÷ 경제활동인구 ${A}명 × 100`, correct: 'a',
+    opts: [{ k: 'a', x: pc(U, A) }, { k: 'b', x: pc(U, A + X) }, { k: 'c', x: pc(U, E) }], onWrong: () => `실업자 ${U}명을 경제활동인구 ${A}명으로 나눠요.` });
+  await say([{ who: '이력서 쓰는 졸업생 형', e: '🧑‍💼', t: '근로야… 나 이제 일자리 찾는 거 그만할래. 너무 지쳤어.' }]);
+  const r3 = await choose({ tag: '반전', title: '형이 구직을 포기하면, 실업률은?', sub: `형은 이제 실업자가 아니라 비경제활동인구예요`, correct: 'down',
+    opts: [{ k: 'down', e: '📉', x: `${pc(U - 1, A - 1)}로 내려간다` }, { k: 'up', e: '📈', x: '올라간다' }, { k: 'same', x: '그대로다' }], onWrong: () => `실업자 ${U - 1}명 ÷ 경제활동인구 ${A - 1}명을 계산해 봐요.` });
+  await say([{ who: staff, e: se, t: '실업률은 내려갔지만, 형의 사정이 나아진 건 아니에요.' }, { who: staff, e: se, t: '그래서 실업률 숫자만 보면 안 돼요. 일을 찾다 포기한 사람은 실업률에 안 잡히거든요!' }]);
+  P.cen = [r1, r2, r3].filter(r => r.ok1).length; addMoney(P.cen * 20000, '조사 보고서'); save();
+  await passed('인구 조사 완료', [['한 번에 맞힌 사람', `${UC.NPCS.filter(n => P.npc[n.id]).length} / ${UC.NPCS.length}명`], ['실업률 계산', `${P.cen} / 3`]], medalOf(P.cen / 3, .99, .6)); await sleep(500);
 }
 
 /* 엔딩 ② 내 결과 */
@@ -1480,8 +1600,9 @@ function endingStats() {
         <span>실업 도감</span><b>${TK.map(k => P.rec[k]?.clear ? TYPES[k].icon : '▫️').join(' ')}</b></div>
     </div>
     <div class="lead" style="max-width:720px">실업은 <b style="color:var(--y)">일할 능력과 마음이 있는데도</b> 일자리가 없는 상태!<br>근로가 일을 못해서가 아니라 계절·기술·경기 때문이었고, 그래서 사회의 대책이 필요해요.</div>
+    <button class="btn" id="roam" style="font-size:1.4rem">도시 구경하기 — 숨은 별 찾기 · 운전</button>
     <div class="wait">${SOLO ? '🎮 혼자 하기 완료! 처음부터 다시 하려면 다른 이름으로 들어와요' : '👀 선생님 화면에서 우리 반 결과를 봐요'}</div></div>`);
-  $('#hud').hidden = true; beep('pass');
+  $('#hud').hidden = true; beep('pass'); clearInterval(roamT); $('#roam').onclick = () => { beep('tap'); freeRoam(); };
 }
 
 /* ═════════════ 입장 · 진행 ═════════════ */
@@ -1493,12 +1614,28 @@ async function waitOpen(ch) {
   while (!open()) await nextState();
   toast('🔓 새 미션이 열렸다!', 'good');
 }
+let roamT = null;
+/* 다 끝낸 뒤 자유 시간 — 숨은 별 + 행인 5명 + 운전 */
+const STARS = [[160, 240, '실업자 = 일할 능력과 의사가 있는데도 일자리가 없는 사람!'], [750, 222, '학생·전업주부·은퇴한 어르신처럼 일자리를 구하지 않는 사람은 실업자가 아니에요.'], [1150, 205, '계절적 실업: 농업·건설·관광처럼 계절을 타는 일에서 생겨요.'], [1355, 240, '구조적 실업: 기술이 바뀌어 예전 기술이 필요 없어질 때 생겨요. 대책은 직업 교육!'],
+  [300, 690, '경기적 실업: 불황으로 가게와 회사가 사람을 줄일 때 생겨요. 대책은 일자리 늘리기!'], [560, 565, '마찰적 실업: 더 맞는 일자리를 찾느라 잠깐 쉬는 것. 대책은 일자리 정보 제공!'], [1195, 650, '실업률 = 실업자 ÷ 경제 활동 인구 × 100'], [1500, 690, '실업이 늘면 소득이 줄고 → 소비가 줄고 → 가게도 어려워져요.'],
+  [305, 850, '고용 센터에서는 실업 급여 신청과 직업 훈련 안내를 받을 수 있어요.'], [600, 1100, '실업은 개인의 탓만이 아니에요. 그래서 사회의 대책이 필요해요!'], [1200, 1100, '일자리를 잃으면 소득도 자신감도 줄고, 사회 전체로는 인력이 낭비돼요.'], [1500, 996, '새 기술은 일자리를 없애기도 하지만 새 직업을 만들기도 해요.']];
+function freeRoam() {
+  closeStage(); $('#hud').hidden = false; hud(); P.stars = P.stars || {};
+  const list = STARS.map(([x, y], i) => ({ x, y, got: P.stars[i] ? 1 : 0, i }));
+  let tot = 0; const show = () => { const got = Object.keys(P.stars).length;
+    objective('자유 시간', got >= tot ? '숨은 별을 전부 찾았다! 실업 시티 탐험왕' : `숨은 별 ${Math.min(got, tot)}/${tot} (미니맵의 노란 점)`); };
+  tot = City.items(list, it => { P.stars[it.i] = 1; addMoney(10000, '숨은 별'); save(); show(); say([{ who: '실업 도감', e: '💡', t: STARS[it.i][2] }], true); });
+  show();
+  const drv = $('#drive'), setD = v => { City.drive(v); drv.textContent = v ? '🚶 내리기' : '🚗 운전하기'; }; drv.onclick = () => setD(!City.driving()); setD(false); drv.classList.add('on');
+  const back = $('#taxi'); back.textContent = '내 결과 보기'; back.classList.add('on');
+  back.onclick = () => { City.drive(false); drv.classList.remove('on'); back.classList.remove('on'); back.textContent = '🚕 택시 타기'; City.items([], null); endingStats(); };
+  clearInterval(roamT); roamT = setInterval(() => { if ($('#hud').hidden) clearInterval(roamT); else show(); }, 3000);
+}
 async function main() {
   $('#hud').hidden = false; hud(); applyFx();
   Object.keys(P.npc || {}).forEach(id => City.npcDone(id));
   City.onHurt(() => { const h = $('#hurt'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 1700);
-    addMoney(-10000, '병원비'); setTimeout(() => toast('차 조심! 길은 횡단보도로 건너요', 'bad'), 700); });
-  City.onNear(id => { const b = $('#talk'), n = UC.NPCS.find(x => x.id === id); b.classList.toggle('on', !!n && !talkBusy && !gameOn); if (n) { b.textContent = `💬 ${n.who}에게 말 걸기`; b.onclick = () => talk(id); } });
+    addMoney(-10000, '병원비'); setTimeout(() => toast('다리에 깁스를 했다… 25초 동안 천천히 걸어요', 'bad'), 700); });
   for (;;) {
     await waitOpen(P.ch); applyFx();
     await CH[P.ch]();
@@ -1514,7 +1651,7 @@ async function join(name) {
   if (joining) return; joining = true; $('#joinBtn').disabled = true;
   let ex = null; try { ex = await store.getPlayer(id); } catch (e) { console.warn(e); }
   me = { id, name }; P = fresh();
-  if (ex) ['ch', 'step', 'money', 'rec', 'job', 'quiz', 'cs', 'fx', 'done', 'emp', 'npc', 'essay'].forEach(k => { if (ex[k] != null) P[k] = ex[k]; });
+  if (ex) ['ch', 'step', 'money', 'rec', 'job', 'quiz', 'cs', 'fx', 'done', 'emp', 'npc', 'essay', 'stars', 'cen'].forEach(k => { if (ex[k] != null) P[k] = ex[k]; });
   if (S.status === 'end' && P.ch < 6) { P.ch = 6; P.step = 0; }
   LS.set('name', name); LS.set('reset', S.resetAt || 0);
   await save({ joinedAt: ex?.joinedAt || Date.now() });
@@ -1544,5 +1681,6 @@ const onS = s => {
     save().then(() => setTimeout(() => location.reload(), 1200));
   }
 };
+if (QS.get('dbg') != null) window.__g = { gameShop, gameDeliver };
 if (SOLO) onS({ status: 'run', open: 6, resetAt: 0 }); else store.onState(onS);
 })();

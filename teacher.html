@@ -73,6 +73,8 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 .row2{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}
 .bars{display:flex;flex-direction:column;gap:8px}
 .bar{display:grid;grid-template-columns:140px 1fr 170px;align-items:center;gap:10px;font-weight:800;white-space:nowrap}
+.bars.cen .bar{grid-template-columns:11.5em 1fr 9.5em}
+.bars.cen small{display:block;font-size:.78em}
 .bar .tr{height:20px;background:#000;border:2px solid #000}
 .bar .tr i{display:block;height:100%;--c:var(--g);background:var(--c);transition:width .6s}
 .talk{font-size:1.25rem;font-weight:800;line-height:1.5;word-break:keep-all}
@@ -177,7 +179,7 @@ const TALK = [
   'AI가 대신하게 된 일은 <b>경기가 좋아지면</b> 다시 돌아올까? 계절적 실업과 뭐가 다를까?',
   '식당만 어려운 걸까, <b>도시 전체</b>가 어려운 걸까? 옆 가게 셔터는 왜 내려갔을까?',
   '이번엔 누가 근로를 내보냈나? <b>스스로</b> 찾는 중인 실업은 나쁜 걸까?',
-  '<b>학생·은퇴한 할아버지</b>는 왜 실업자가 아닐까? 실업의 뜻을 다시 떠올려 봐요.',
+  '<b>공무원 시험 준비생</b>은 일하고 싶다는데 왜 실업자가 아닐까? <b>구직을 포기</b>하면 실업률은 왜 내려갈까?',
   '네 가지 실업 중 <b>근로 탓</b>이었던 건 몇 개? 그래서 누구의 대책이 필요할까?'
 ];
 
@@ -230,12 +232,12 @@ $('#qrClose').onclick = () => $('#qrModal').classList.remove('on');
 
 const ox = (R, f) => R?.[f + '1'] == null ? '' : (R[f + '1'] === R._t ? 'O' : 'X') + (R[f + 'Tries'] ? `(${R[f + 'Tries']}번)` : '');
 $('#bCsv').onclick = () => {
-  const head = ['이름', '현재 위치', '완료', '모은 돈', '천직', ...TK.flatMap(k => [`${TYPES[k].short} 미니게임`, `${TYPES[k].short} 원인`, `${TYPES[k].short} 이름`, `${TYPES[k].short} 대책`]), '상담소 한 번에', '상담소 전체', '틀린 사례', '행인 판별(맞힘/만남)', '가장 억울한 실업', '한 줄'];
+  const head = ['이름', '현재 위치', '완료', '모은 돈', '천직', ...TK.flatMap(k => [`${TYPES[k].short} 미니게임`, `${TYPES[k].short} 원인`, `${TYPES[k].short} 이름`, `${TYPES[k].short} 대책`]), '상담소 한 번에', '상담소 전체', '틀린 사례', '인구 조사(맞힘/조사)', '실업률 계산(/3)', '가장 억울한 실업', '한 줄'];
   const rows = Object.values(PL).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko')).map(p => [
     p.name, CHAPTERS[p.ch || 0]?.name || '', p.done ? 'O' : '', p.money || 0, JOBS[p.job]?.name || '',
     ...TK.flatMap(k => { const R = { ...(p.rec?.[k] || {}), _t: k }; return [k === 'fr' ? Object.values(R.scores || {}).join('/') : (R.score ?? ''), ox(R, 'cause'), ox(R, 'name'), ox(R, 'pol')]; }),
     p.quiz?.ok ?? '', p.quiz?.n ?? '', (p.quiz?.miss || []).map(id => caseById(id)?.x || id).join(' | '),
-    `${Object.values(p.npc || {}).filter(Boolean).length}/${Object.keys(p.npc || {}).length}`, TYPES[p.essay?.t]?.short || '', p.essay?.x || '']);
+    `${Object.values(p.npc || {}).filter(Boolean).length}/${Object.keys(p.npc || {}).length}`, p.cen ?? '', TYPES[p.essay?.t]?.short || '', p.essay?.x || '']);
   const csv = '﻿' + [head, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const d = new Date(), pad = n => String(n).padStart(2, '0');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -305,7 +307,7 @@ function mapHTML(arr) {
     </svg></div>`;
 }
 function runHTML(arr) {
-  const auto = S.mode !== 'step', open = auto ? 6 : (S.open ?? 0), steps = [1, 6, 6, 6, 6, 2, 1];
+  const auto = S.mode !== 'step', open = auto ? 6 : (S.open ?? 0), steps = [1, 6, 6, 6, 6, 4, 1];
   const cnt = CHAPTERS.map(c => arr.filter(p => online(p) && (p.ch || 0) === c.n && !p.done).length), talkCh = auto ? (Math.max(...cnt) ? cnt.indexOf(Math.max(...cnt)) : 0) : open;
   const SHORT = ['오프닝', '① 농장', '② 콜센터', '③ 식당', '④ 고용센터', '상담소', '엔딩'];
   const cols = CHAPTERS.map(c => {
@@ -342,8 +344,8 @@ function endHTML(arr) {
     <div class="endgrid">
       <div class="pn"><p class="big3">✍️ 가장 억울했던 실업 — 근로들의 한마디</p>${TK.map(k => { const n = arr.filter(p => p.essay?.t === k).length; return n ? `<span class="pill" style="border-color:${TYPES[k].c};color:${TYPES[k].c};margin-right:6px">${TYPES[k].icon} ${TYPES[k].short} ${n}명</span>` : ''; }).join('')}
         <div style="max-height:260px;overflow:auto;margin-top:8px">${arr.filter(p => p.essay?.x).map(p => `<div class="hc" style="grid-template-columns:auto 1fr"><span class="b" style="--c:${TYPES[p.essay.t]?.c || '#999'}">${TYPES[p.essay.t]?.icon || ''}</span><span>${esc(p.essay.x)}</span></div>`).join('') || '<div class="note">아직 쓴 학생이 없어요</div>'}</div></div>
-      <div class="pn"><p class="big3">💬 길에서 만난 사람 — 실업자일까? (한 번에 맞힌 비율)</p><div class="bars">${UC.NPCS.map(n => { const v = arr.map(p => p.npc?.[n.id]).filter(x => x != null), r = v.length ? pct(v.filter(Boolean).length, v.length) : null;
-        return `<div class="bar"><span>${n.e} ${n.who}</span><span class="tr"><i style="--c:${n.ans === 'yes' ? 'var(--r)' : '#8d99ae'};width:${r ?? 0}%"></i></span><span>${r == null ? '-' : r + '%'} <small style="opacity:.6">${v.length}명 · ${n.ans === 'yes' ? '실업자' : '아님'}</small></span></div>`; }).join('')}</div></div>
+      <div class="pn"><p class="big3">📋 인구 조사 — 많이 틀린 사람부터 (한 번에 맞힌 비율)</p><div class="bars cen">${UC.NPCS.map(n => { const v = arr.map(p => p.npc?.[n.id]).filter(x => x != null); return { n, v, r: v.length ? pct(v.filter(Boolean).length, v.length) : null }; }).sort((a, b) => (a.r ?? 101) - (b.r ?? 101)).map(({ n, v, r }) => { const C = UC.CEN[n.ans];
+        return `<div class="bar" title="${esc(n.why)}"><span>${n.e} ${n.who}</span><span class="tr"><i style="--c:${C.c};width:${r ?? 0}%"></i></span><span>${r == null ? '-' : r + '%'} <small style="opacity:.6">${v.length}명 · 정답 ${C.x}</small></span></div>`; }).join('')}</div><p class="note" style="margin-top:8px">① 돈 버는 일을 하나? → 취업자 &nbsp;② 아니면 일자리를 찾나? → 실업자 / 안 찾으면 비경제활동인구</p></div>
     </div>
     <div class="pn"><p class="big3">📋 실업 4형제 비교표</p><div class="tbl"><div class="hd">실업</div><div class="hd">원인</div><div class="hd">스스로?</div><div class="hd">얼마나 갈까</div><div class="hd">대책</div>
       ${TK.map(k => { const T = TYPES[k]; return `<div class="ty" style="background:${T.c}">${T.icon} ${T.short}</div><div>${T.cause}</div><div>${T.vol}</div><div>${T.dur}</div><div>${POLICIES.find(p => p.k === k).x}</div>`; }).join('')}</div></div>
