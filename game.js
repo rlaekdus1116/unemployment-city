@@ -1287,6 +1287,21 @@ function clearCard(t, extra) {
   });
 }
 
+/* 오프닝 — 실업자 정의 카드 (10초 동안은 못 넘김) */
+function defCard() {
+  return new Promise(res => {
+    const row = (n, e, x, s) => `<div style="display:flex;align-items:center;gap:14px;background:#141824;border:3px solid #000;border-radius:16px;padding:12px 16px;text-align:left"><b style="flex:none;width:52px;height:52px;border-radius:50%;background:var(--y);color:#000;border:3px solid #000;display:grid;place-items:center;font-size:1.6rem;font-weight:900">${n}</b><span style="font-size:2.2rem">${e}</span><span><b style="font-size:clamp(1.2rem,3vw,1.6rem)">${x}</b><br><small style="opacity:.75;font-size:clamp(.85rem,2vw,1rem)">${s}</small></span></div>`;
+    const s = stage(`<div class="full dim"><div class="pn stripe" style="width:min(680px,94vw);display:flex;flex-direction:column;gap:12px">
+      <div class="gt y h2">꼭 기억할 정의</div><div class="gt h1">실업자란?</div>
+      ${row(1, '💪', '일할 능력이 있고', '몸과 나이가 일을 할 수 있는 사람')}${row(2, '🙋', '일할 마음이 있어서 일자리를 찾는데', '직접 일자리를 알아보고 있는 사람')}${row(3, '🔍', '일자리를 구하지 못한 사람', '그래서 지금 돈 버는 일을 하지 못하는 상태')}
+      <div class="lead" style="background:#2a0f16;border:2px dashed #ff4d6d;border-radius:12px;padding:10px">하나라도 빠지면 실업자가 <b style="color:#ff4d6d">아니에요!</b><br><small>학생·은퇴한 할아버지 → 일자리를 찾지 않음 · 회사원 → 이미 일하는 중</small></div>
+      <button class="btn" id="defGo" disabled style="align-self:center;min-width:240px">10초 동안 읽어요</button></div></div>`);
+    const b = s.querySelector('#defGo'); let n = SPEED > 1 ? 0 : 10;
+    const tick = () => { if (n > 0) { b.textContent = `${n}초 동안 읽어요`; n--; return; } clearInterval(iv); b.disabled = false; b.textContent = '기억했어! ▶'; if (SPEED > 1) setTimeout(() => b.click(), 50); };
+    const iv = setInterval(tick, 1000); tick();
+    b.onclick = () => { if (b.disabled) return; beep('tap'); closeStage(); res(); };
+  });
+}
 const CH = {
   /* 오프닝 */
   0: async () => {
@@ -1298,6 +1313,7 @@ const CH = {
         { who: '엄마 (전화)', e: '📱', t: '근로야, 통장에 30만 원 넣어 놨다. 생활비 떨어지기 전에 일자리부터 구하렴~' },
         { who: '강근로', e: '🤔', t: '일할 능력 ⭕ 일할 마음 ⭕ … 그런데도 일자리가 없는 상태를 "실업"이라고 한대. 설마 나한테 그런 일이 생기겠어?' }
       ]);
+      await defCard();
       objective('오프닝', City.is3D ? '화면을 누른 채 위로 끌면 앞으로, 좌우로 끌면 방향 전환 → 바닥의 노란 화살표를 따라 우체통까지!' : '화면을 누른 채 끌면 근로가 움직여요 → 노란 길을 따라 우체통까지!');
       await City.walkTo('mail');
       await say([{ who: '강근로', e: '😎', t: '좋아, 길은 다 익혔어. 첫 일자리를 찾으러 출발!' }]);
