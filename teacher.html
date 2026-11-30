@@ -161,7 +161,8 @@ UC.handDrawn();          // 이모지를 전부 손그림으로
 
 /* 문 */
 function openApp() { $('#gate').style.display = 'none'; $('#app').hidden = false; sessionStorage.setItem('unempCity.t', '1'); }
-$('#enter').onclick = () => { if ($('#code').value === UC.TEACHER_CODE) openApp(); else { $('#code').value = ''; $('#code').placeholder = '암호가 달라요'; } };
+async function sha256(v){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(v).trim()));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
+$('#enter').onclick = async () => { if (await sha256($('#code').value) === UC.TEACHER_CODE) openApp(); else { $('#code').value = ''; $('#code').placeholder = '암호가 달라요'; } };
 $('#code').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enter').click(); });
 if (sessionStorage.getItem('unempCity.t') === '1') openApp();
 

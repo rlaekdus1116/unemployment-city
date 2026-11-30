@@ -9,7 +9,8 @@ window.UC = (function () {
      비워 두면 '체험 모드' — 같은 브라우저의 다른 탭끼리만 연결됩니다. */
   const FIREBASE_CONFIG = {apiKey:"AIzaSyApUKeVhJ0EnOm_wu1vcT-14yeax7iQR7I", authDomain:"court-ae96f.firebaseapp.com",projectId:"court-ae96f", storageBucket:"court-ae96f.firebasestorage.app",messagingSenderId:"397308728790", appId:"1:397308728790:web:d6d10fac3865e547d24077"};
   /* ───────── ② 진행판 암호 ───────── */
-  const TEACHER_CODE = "1234";
+  /* 교사 암호는 원문 대신 SHA-256 해시로만 저장 (소스 보기로 암호를 알 수 없게) */
+  const TEACHER_CODE = "6912955d52b4fd17e1fef953665590ebc2cc0da5719d014c1c6648fb1f581cbb";
 
   /* ───────── 실업 4유형 ───────── */
   const TYPES = {
