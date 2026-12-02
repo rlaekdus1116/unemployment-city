@@ -27,6 +27,8 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 .btn.sm{font-size:.92rem;padding:.4em .7em}.btn.wide{width:100%}
 .btn.onx{background:#fff;outline:3px solid var(--y)}
 .pill{background:#000;border:2px solid var(--line);padding:.3em .8em;font-weight:800;white-space:nowrap}
+.roomSel{border-color:var(--y)}
+.roomSel select{background:#000;color:#fff;border:0;font:inherit;font-weight:800;font-size:1.05em}
 .pill.ok{border-color:var(--g);color:var(--g)}.pill.no{border-color:var(--r);color:var(--r)}
 .sp{flex:1}
 .gate{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center}
@@ -118,6 +120,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 <div id="app" hidden>
   <header class="hdr">
     <h1 class="gt">실업 시티</h1>
+    <span class="pill roomSel">🏫 <select id="rGrade" aria-label="학년"></select> <select id="rClass" aria-label="반"></select></span>
     <span id="conn" class="pill"></span>
     <span class="pill">👥 접속 <b id="online">0</b>명</span>
     <span class="pill">⏱ <b id="clock">0:00</b> <span id="rec" style="opacity:.7"></span></span>
@@ -170,9 +173,18 @@ let store = null;
 function setConn(ok) { const c = $('#conn'); if (store?.mode === 'local') { c.textContent = '🧪 체험 모드'; c.className = 'pill'; return; } c.textContent = ok ? '● 연결됨' : '● 연결 안 됨'; c.className = 'pill ' + (ok ? 'ok' : 'no'); }
 store = await UC.makeStore(setConn);
 if (store.mode === 'local') $('#demo').hidden = false;
+/* 반 고르기 — 학생은 학번(20111 → 2학년 1반)으로 자기 반에 들어와요 */
+let ROOM = localStorage.getItem('unempCity.room') ?? '';
+const rG = $('#rGrade'), rC = $('#rClass');
+rG.innerHTML = '<option value="">반 미지정</option>' + [1, 2, 3].map(g => `<option value="${g}">${g}학년</option>`).join('');
+rC.innerHTML = Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}">${i + 1}반</option>`).join('');
+const showRoom = () => { const [g, c] = ROOM ? ROOM.split('-') : ['', '1']; rG.value = g; rC.value = c; rC.hidden = !g; };
+const pickRoom = () => { PL = Object.fromEntries(Object.entries(PLALL).filter(([, p]) => (p.room || '') === ROOM)); };
+rG.onchange = rC.onchange = () => { ROOM = rG.value ? `${rG.value}-${rC.value}` : ''; localStorage.setItem('unempCity.room', ROOM); showRoom(); hist = []; stageKey = ''; pickRoom(); store.setRoom(ROOM); };
+showRoom(); store.setRoom(ROOM);
 setConn(true);
 
-let S = {}, PL = {}, firstP = true, stageKey = '', hist = [];
+let S = {}, PL = {}, PLALL = {}, stageKey = '', hist = [];
 const online = p => (p.seen || 0) > Date.now() - 70000;
 const TALK = [
   '<b>실업</b>이란? 일할 <b>능력</b>과 <b>의사</b>가 있는데도 일자리가 없는 상태. 근로는 둘 다 있는데… 과연?',
@@ -214,8 +226,11 @@ $('#bFast').onclick = () => store.setState({ fast: !S.fast });
 $('#bLobby').onclick = () => store.setState({ status: 'lobby' });
 $('#bEnd').onclick = () => { if (confirm('모든 학생을 엔딩(비교표)으로 보내고 반 결과를 띄울까요?')) store.setState({ status: 'end', open: 6 }); };
 $('#bClear').onclick = async () => {
-  if (!confirm('학생 기록을 모두 지울까요? (먼저 엑셀로 받아 두세요)')) return;
-  hist = []; await store.clearPlayers(); await store.setState({ resetAt: Date.now(), status: 'lobby', open: -1, startAt: 0, fast: false, mode: S.mode || 'auto' });
+  if (!confirm(`${UC.roomName(ROOM)} 학생 기록을 모두 지울까요? (다른 반 기록은 그대로예요. 먼저 엑셀로 받아 두세요)`)) return;
+  hist = []; const ids = Object.keys(PL);
+  await store.setState({ resetAt: Date.now(), status: 'lobby', open: -1, startAt: 0, fast: false, mode: S.mode || 'auto' });   // 먼저 이 반 태블릿을 입장 화면으로 돌려보내고
+  await new Promise(r => setTimeout(r, 2500));                                                                                  // 마지막 저장이 끝난 뒤에 지워요
+  await Promise.all(ids.map(id => store.delPlayer(id)));
 };
 $('#btnDock').onclick = () => $('#dock').classList.toggle('hide');
 $('#btnRadio').onclick = () => { UC.Radio.next(); $('#btnRadio').textContent = UC.Radio.label(); $('#btnRadio').classList.toggle('onx', UC.Radio.cur >= 0); };
@@ -242,14 +257,13 @@ $('#bCsv').onclick = () => {
   const csv = '﻿' + [head, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const d = new Date(), pad = n => String(n).padStart(2, '0');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  a.download = `실업시티_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.csv`; a.click();
+  a.download = `실업시티_${UC.roomName(ROOM).replace(/\s/g, '')}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.csv`; a.click();
 };
 
 /* 구독 */
 store.onState(s => { S = s || {}; renderDock(); render(true); });
 store.onPlayers(p => {
-  PL = p || {};
-  if (firstP) { firstP = false; const old = Date.now() - 12 * 3600e3; Object.entries(PL).forEach(([id, v]) => { if ((v.seen || 0) < old) store.delPlayer(id); }); }
+  PLALL = p || {}; pickRoom();
   render();
 });
 setInterval(() => {

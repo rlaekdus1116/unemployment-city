@@ -134,38 +134,48 @@ window.UC = (function () {
   /* ───────── 저장소 (Firebase / 체험 모드) ───────── */
   function makeLocalStore(K = 'unempCity:') {
     const subs = { state: [], players: [] };
+    let room = '';                                                   // 반마다 진행 상태를 따로 (state@2-1)
+    const sk = () => room ? 'state@' + room : 'state';
     const read = k => { try { return JSON.parse(localStorage.getItem(K + k) || 'null'); } catch (e) { return null; } };
-    const fire = k => { const v = read(k) || {}; (subs[k] || []).forEach(f => f(v)); };
+    const fire = k => { const v = read(k) || {}; (subs[k === 'players' ? 'players' : 'state'] || []).forEach(f => f(v)); };
     const write = (k, v) => { localStorage.setItem(K + k, JSON.stringify(v)); fire(k); };
-    addEventListener('storage', e => { if (e.key === K + 'state') fire('state'); if (e.key === K + 'players') fire('players'); });
+    addEventListener('storage', e => { if (e.key === K + sk()) fire(sk()); if (e.key === K + 'players') fire('players'); });
     return {
       mode: 'local',
-      onState(cb) { subs.state.push(cb); cb(read('state') || {}); },
-      async setState(p) { write('state', { ...(read('state') || {}), ...p }); },
+      get room() { return room; },
+      setRoom(r) { room = r || ''; fire(sk()); },
+      onState(cb) { subs.state.push(cb); cb(read(sk()) || {}); },
+      async setState(p) { write(sk(), { ...(read(sk()) || {}), ...p }); },
       onPlayers(cb) { subs.players.push(cb); cb(read('players') || {}); },
       async getPlayer(id) { return (read('players') || {})[id] || null; },
       async setPlayer(id, p) { const a = read('players') || {}; a[id] = { ...(a[id] || {}), ...p }; write('players', a); },
-      async delPlayer(id) { const a = read('players') || {}; delete a[id]; write('players', a); },
-      async clearPlayers() { write('players', {}); }
+      async delPlayer(id) { const a = read('players') || {}; delete a[id]; write('players', a); }
     };
   }
   async function makeFirebaseStore(cfg, onConn) {
     const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js');
     const m = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
     const db = m.getFirestore(initializeApp(cfg));
-    const stRef = m.doc(db, 'ucState', 'live'), col = m.collection(db, 'ucPlayers');
+    const col = m.collection(db, 'ucPlayers');
     const bad = e => { console.warn(e); onConn && onConn(false); };
+    let room = '', subs = [], unsub = null;                         // 반마다 진행 상태 문서를 따로 (ucState/live-2-1)
+    const stRef = () => m.doc(db, 'ucState', room ? 'live-' + room : 'live');
+    const listen = () => { unsub && unsub(); unsub = m.onSnapshot(stRef(), s => { onConn && onConn(true); const d = s.exists() ? s.data() : {}; subs.forEach(f => f(d)); }, bad); };
     return {
       mode: 'firebase',
-      onState(cb) { m.onSnapshot(stRef, s => { onConn && onConn(true); cb(s.exists() ? s.data() : {}); }, bad); },
-      setState(p) { return m.setDoc(stRef, p, { merge: true }).catch(bad); },
+      get room() { return room; },
+      setRoom(r) { room = r || ''; if (subs.length) listen(); },
+      onState(cb) { subs.push(cb); if (!unsub) listen(); },
+      setState(p) { return m.setDoc(stRef(), p, { merge: true }).catch(bad); },
       onPlayers(cb) { m.onSnapshot(col, q => { const o = {}; q.forEach(d => o[d.id] = d.data()); cb(o); }, bad); },
       async getPlayer(id) { const s = await m.getDoc(m.doc(col, id)); return s.exists() ? s.data() : null; },
       setPlayer(id, p) { return m.setDoc(m.doc(col, id), p, { merge: true }); },
-      delPlayer(id) { return m.deleteDoc(m.doc(col, id)); },
-      async clearPlayers() { const q = await m.getDocs(col); await Promise.all(q.docs.map(d => m.deleteDoc(d.ref))); }
+      delPlayer(id) { return m.deleteDoc(m.doc(col, id)); }
     };
   }
+  /* 학번 5자리(학년 1 + 반 2 + 번호 2) → 반. 20111 김다연 → '2-1' */
+  const roomOf = name => { const d = /^(\d)(\d\d)\d\d(?!\d)/.exec(String(name || '').trim()); return d && +d[2] ? `${d[1]}-${+d[2]}` : ''; };
+  const roomName = r => r ? r.replace('-', '학년 ') + '반' : '반 미지정';
   async function makeStore(onConn, solo) {
     if (solo) return makeLocalStore('unempCitySolo:');          // 혼자 하기: 이 기기에만 저장
     if (!FIREBASE_CONFIG.apiKey) return makeLocalStore();
@@ -391,6 +401,6 @@ window.UC = (function () {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const won = n => '₩' + Math.round(n).toLocaleString('ko-KR');
 
-  return { TEACHER_CODE, TYPES, TK, NONE, tinfo, CAUSES, POLICIES, CHAPTERS, CEN, CASES, TRAPS, ALLCASES, caseById, JOBS,
+  return { TEACHER_CODE, TYPES, TK, NONE, tinfo, CAUSES, POLICIES, CHAPTERS, CEN, CASES, TRAPS, roomOf, roomName, ALLCASES, caseById, JOBS,
            makeStore, shuffle, pick, rnd, esc, won, Radio, NPCS, MAP, hasKey: !!FIREBASE_CONFIG.apiKey, ICON, icon, iconName, drawIcon, face, FACES, handDrawn };
 })();

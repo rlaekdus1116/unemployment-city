@@ -32,7 +32,7 @@ const sec = s => (S.fast ? s / 2 : s);                          // 빨리 감기
 function save(extra = {}) {
   if (!me) return Promise.resolve();
   const doc = JSON.parse(JSON.stringify({ name: me.name, ch: P.ch, step: P.step, money: P.money, rec: P.rec, job: P.job,
-    quiz: P.quiz, cs: P.cs, fx: P.fx, done: P.done, emp: P.emp, npc: P.npc, essay: P.essay, stars: P.stars || {}, cen: P.cen ?? null, seen: Date.now(), ...extra }));          // undefined 값 제거 (Firestore 오류 방지)
+    quiz: P.quiz, cs: P.cs, fx: P.fx, done: P.done, emp: P.emp, npc: P.npc, essay: P.essay, stars: P.stars || {}, cen: P.cen ?? null, room: me.room || '', seen: Date.now(), ...extra }));          // undefined 값 제거 (Firestore 오류 방지)
   return Promise.resolve(store.setPlayer(me.id, doc)).catch(e => console.warn(e));
 }
 const nextState = () => new Promise(r => stateWaiters.push(r));
@@ -86,6 +86,7 @@ function hud() {
   $('#badges').innerHTML = TK.map(k => `<b class="${P.rec[k]?.clear ? 'on' : ''}" title="${TYPES[k].name}">${TYPES[k].name[0]}</b>`).join('');
   $('#xp i').style.width = TK.filter(k => P.rec[k]?.clear).length * 25 + '%';
 }
+const WRONG_FINE = 10000;      // 문제를 틀리면 깎이는 돈
 function addMoney(d, label) {
   P.money = Math.max(0, P.money + d); hud();
   const r = $('#money').getBoundingClientRect();
@@ -167,8 +168,11 @@ function choose({ tag, title, sub, opts, correct, onWrong, cols = 1 }) {
         s.querySelector('.ask').innerHTML = '✅ 정답!';
         await sleep(900); closeStage(); res({ first, tries, ok1: first === correct });
       } else {
-        b.classList.add('no'); beep('bad');
-        s.querySelector('.ask').innerHTML = '🤔 ' + esc(onWrong ? onWrong(k) : '다시 생각해 볼까?');
+        b.classList.add('no'); addMoney(-WRONG_FINE, '오답');
+        const hint = '🤔 ' + esc(onWrong ? onWrong(k) : '다시 생각해 볼까?'), ask = s.querySelector('.ask');
+        s.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = 'none');                    // 틀리면 3초 동안 못 고름
+        for (let n = 3; n > 0; n--) { ask.innerHTML = `${hint}<br><small style="opacity:.7">${n}초 뒤에 다시 고를 수 있어요</small>`; await new Promise(r => setTimeout(r, 1000 / SPEED)); }
+        ask.innerHTML = hint; s.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = '');
       }
     });
     if (SPEED > 1) setTimeout(() => s.querySelector(`.opt[data-k="${correct}"]`)?.click(), 80);
@@ -299,7 +303,9 @@ const City = (() => {
   cv.addEventListener('pointermove', e => { if (joy && joy.id === e.pointerId) { joy.dx = e.clientX - joy.ox; joy.dy = e.clientY - joy.oy; } });
   const up = e => { if (joy && joy.id === e.pointerId) joy = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  addEventListener('keydown', e => keys[e.key] = true); addEventListener('keyup', e => keys[e.key] = false);
+  const KEY = { KeyW: 'ArrowUp', KeyS: 'ArrowDown', KeyA: 'ArrowLeft', KeyD: 'ArrowRight' };   // WASD = 방향키 (한글 자판이어도 됨)
+  const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  addEventListener('keydown', e => { if (!typing(e)) keys[KEY[e.code] || e.key] = true; }); addEventListener('keyup', e => keys[KEY[e.code] || e.key] = false);
   const OB = [...TREES.map(([x, y, p]) => [x, y, p ? 7 : 10]), ...UC.NPCS.map(n => [n.x, n.y, 11])];      // 나무·사람은 못 뚫고 지나감
   const inR = (b, x, y, r) => x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r;
   const hit = (x, y, r) => arena ? (x < AR.x0 + r || y < AR.y0 + r || x > AR.x1 - r || y > AR.y1 - r || AR.obst.some(b => inR(b, x, y, r))) : (x < r || y < r || x > W - r || y > H - r || B.some(b => inR(b, x, y, r)) || OB.some(o => (x - o[0]) ** 2 + (y - o[1]) ** 2 < (o[2] + r * .55) ** 2));
@@ -308,8 +314,8 @@ const City = (() => {
     tick += dt;
     let mx = 0, my = 0;
     if (joy) { const m = Math.hypot(joy.dx, joy.dy); if (m > 10) { mx = joy.dx / m; my = joy.dy / m; } }
-    if (keys.ArrowLeft || keys.a) mx -= 1; if (keys.ArrowRight || keys.d) mx += 1;
-    if (keys.ArrowUp || keys.w) my -= 1; if (keys.ArrowDown || keys.s) my += 1;
+    if (keys.ArrowLeft) mx -= 1; if (keys.ArrowRight) mx += 1;
+    if (keys.ArrowUp) my -= 1; if (keys.ArrowDown) my += 1;
     if (frozen) mx = my = 0;
     const rr = pl.drive ? 20 : 13;
     if (pl.inv > 0) pl.inv -= dt;
@@ -469,7 +475,7 @@ const City = (() => {
       const g = cx.createRadialGradient(tx, ty, 4, tx, ty, 34 * pu); g.addColorStop(0, 'rgba(255,210,63,.55)'); g.addColorStop(1, 'rgba(255,210,63,0)'); cx.fillStyle = g; cx.beginPath(); cx.arc(tx, ty, 34 * pu, 0, 7); cx.fill();
       cx.strokeStyle = '#ffd23f'; cx.lineWidth = 5; cx.beginPath(); cx.arc(tx, ty, 24 * pu, 0, 7); cx.stroke(); cx.strokeStyle = '#000'; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(tx, ty, 27 * pu, 0, 7); cx.stroke();
       glow.push({ k: 'dot', x: tx, y: ty, c: '255,210,63', r: 80 }); }
-    items.forEach(it => { if (!it.got) { cx.fillStyle = 'rgba(255,210,63,.3)'; cx.beginPath(); cx.arc(it.x, it.y, 20 + Math.sin(tick * 4) * 3, 0, 7); cx.fill(); label('★', it.x, it.y, 26, '#ffd23f'); } });
+    items.forEach(it => { if (!it.got) { cx.fillStyle = 'rgba(255,210,63,.3)'; cx.beginPath(); cx.arc(it.x, it.y, 20 + Math.sin(tick * 4) * 3, 0, 7); cx.fill(); cx.fillStyle = '#ffd23f'; cx.strokeStyle = '#8a5a00'; cx.lineWidth = 3; cx.beginPath(); cx.arc(it.x, it.y, 12, 0, 7); cx.fill(); cx.stroke(); label('₩', it.x, it.y + 1, 15, '#8a5a00'); } });
     if (route.length > 1) { cx.lineJoin = 'round'; cx.lineCap = 'round';
       [[16, 'rgba(0,0,0,.55)'], [9, '#ffd23f']].forEach(([w, c]) => { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); route.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); });
       cx.strokeStyle = '#fff6c2'; cx.lineWidth = 3; cx.setLineDash([10, 22]); cx.lineDashOffset = -tick * 60; cx.beginPath(); route.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); cx.setLineDash([]); cx.lineDashOffset = 0; }
@@ -710,8 +716,8 @@ const City = (() => {
     const carryS = bubble('🍜', 1.5); carryS.visible = false; carryS.material = carryS.material.clone(); carryS.material.depthTest = false; carryS.renderOrder = 9;
     const legM = hero.lR.children[0].material, castM = lam({ color: 0xffffff }); let castOn = false;
     const castB = box(.36, .5, .38, lam({ color: 0xf4f4f4 })); castB.position.y = -.58; castB.visible = false; hero.lR.add(castB);
-    const starG = new T.OctahedronGeometry(.55, 0), starM = lam({ color: 0xffd23f, emissive: 0xffa800, emissiveIntensity: .7, flatShading: true });
-    const itemU = Array.from({ length: 12 }, () => { const m = new T.Mesh(starG, starM); m.visible = false; scene.add(m); return m; });
+    const coinG = new T.CylinderGeometry(.6, .6, .14, 24), coinM = [lam({ color: 0xffc928, emissive: 0xffa800, emissiveIntensity: .5 }), lam({ map: tex(cvs(128, 128, g => { g.fillStyle = '#ffd23f'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#a86b00'; g.lineWidth = 10; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.stroke(); g.fillStyle = '#a86b00'; g.font = 'bold 76px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('₩', 64, 70); })), emissive: 0x553300, emissiveIntensity: .3 })];
+    const itemU = Array.from({ length: 12 }, () => { const m = new T.Mesh(coinG, [coinM[0], coinM[1], coinM[1]]); m.rotation.x = Math.PI / 2; const g = new T.Group(); g.add(m); g.visible = false; scene.add(g); return g; });
 
     /* 미션 표시 */
     const mk = new T.Group(); { const c = new T.Mesh(new T.CylinderGeometry(1.7, 1.7, 2.4, 28, 1, true), bas({ color: 0xffd23f, transparent: true, opacity: .38, side: T.DoubleSide, depthWrite: false })); c.position.y = 1.2; mk.add(c);
@@ -1226,12 +1232,13 @@ async function gameCounsel(hint) {
     const c = list[i]; $('#ci').textContent = i + 1; $('#note').textContent = '';
     $('#vis').className = 'visitor'; $('#vis').innerHTML = `<div class="bubble"><span class="e">${UC.face('', i * 11 + 5)}</span><span>"${c.x}"</span></div>`;
     $$('.win').forEach(w => w.className = 'win');
-    let tries = 0, timeout = false, done = null; const fin = new Promise(r => done = r);
+    let tries = 0, timeout = false, done = null, lockT = false; const fin = new Promise(r => done = r);
     $$('.win').forEach(w => w.onclick = () => {
-      if (w.classList.contains('no')) return; tries++;
+      if (w.classList.contains('no') || lockT) return; tries++;
       if (w.dataset.k === c.t) { w.classList.add('yes'); beep('ok'); timerLoop.cancel(); done(); }
       else {
-        w.classList.add('no'); beep('bad'); const T = tinfo(w.dataset.k);
+        w.classList.add('no'); addMoney(-WRONG_FINE, '오답'); const T = tinfo(w.dataset.k);
+        lockT = true; $$('.win').forEach(x => x.style.opacity = '.55'); setTimeout(() => { lockT = false; $$('.win').forEach(x => x.style.opacity = ''); }, 3000 / SPEED);   // 틀리면 3초 동안 못 고름
         $('#vis').className = 'visitor'; void $('#vis').offsetWidth; $('#vis').className = 'visitor back';
         $('#note').textContent = w.dataset.k === 'none' ? '↩ 손님이 되돌아왔어요! 이 사람은 일할 마음이 있고, 일자리를 구하는 중이에요.'
           : `↩ 손님이 되돌아왔어요! ${T.short} 창구는 "${T.cause}" 일을 잃은 사람이 가는 곳이에요.`;
@@ -1537,7 +1544,8 @@ function endingTable() {
       pk.classList.add('on');
       pk.querySelectorAll('.opt').forEach(b => b.onclick = () => {
         if (b.dataset.k === right(t, col)) { cell[t][col] = b.dataset.k; fixes++; beep('ok'); pk.classList.remove('on'); pk.innerHTML = ''; draw(); }
-        else { b.classList.add('no'); beep('bad'); pk.querySelector('.ask').textContent = '🤔 ' + (col === 'vol' ? `${T.short} 실업에서 근로는 스스로 나왔을까, 내보내졌을까?` : `${T.name}은 "${T.cause}" 생겨. 다시 골라 볼까?`); }
+        else { b.classList.add('no'); addMoney(-WRONG_FINE, '오답'); pk.querySelector('.ask').textContent = '🤔 ' + (col === 'vol' ? `${T.short} 실업에서 근로는 스스로 나왔을까, 내보내졌을까?` : `${T.name}은 "${T.cause}" 생겨. 다시 골라 볼까?`);
+          pk.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = 'none'); setTimeout(() => pk.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = ''), 3000 / SPEED); }   // 틀리면 3초 동안 못 고름
       });
     };
     draw();
@@ -1615,7 +1623,7 @@ function endingStats() {
         <span>실업 도감</span><b>${TK.map(k => P.rec[k]?.clear ? TYPES[k].icon : '▫️').join(' ')}</b></div>
     </div>
     <div class="lead" style="max-width:720px">실업은 <b style="color:var(--y)">일할 능력과 마음이 있는데도</b> 일자리가 없는 상태!<br>근로가 일을 못해서가 아니라 계절·기술·경기 때문이었고, 그래서 사회의 대책이 필요해요.</div>
-    <button class="btn" id="roam" style="font-size:1.4rem">도시 구경하기 — 숨은 별 찾기 · 운전</button>
+    <button class="btn" id="roam" style="font-size:1.4rem">도시 구경하기 — 숨은 돈 모으기 · 운전</button>
     <div class="wait">${SOLO ? '🎮 혼자 하기 완료! 처음부터 다시 하려면 다른 이름으로 들어와요' : '👀 선생님 화면에서 우리 반 결과를 봐요'}</div></div>`);
   $('#hud').hidden = true; beep('pass'); clearInterval(roamT); $('#roam').onclick = () => { beep('tap'); freeRoam(); };
 }
@@ -1630,7 +1638,7 @@ async function waitOpen(ch) {
   toast('🔓 새 미션이 열렸다!', 'good');
 }
 let roamT = null;
-/* 다 끝낸 뒤 자유 시간 — 숨은 별 + 운전 */
+/* 다 끝낸 뒤 자유 시간 — 숨은 돈 모으기 + 운전 */
 const STARS = [[160, 240, '실업자 = 일할 능력과 의사가 있는데도 일자리가 없는 사람!'], [750, 222, '학생·전업주부·은퇴한 어르신처럼 일자리를 구하지 않는 사람은 실업자가 아니에요.'], [1150, 205, '계절적 실업: 농업·건설·관광처럼 계절을 타는 일에서 생겨요.'], [1355, 240, '구조적 실업: 기술이 바뀌어 예전 기술이 필요 없어질 때 생겨요. 대책은 직업 교육!'],
   [300, 690, '경기적 실업: 불황으로 가게와 회사가 사람을 줄일 때 생겨요. 대책은 일자리 늘리기!'], [560, 565, '마찰적 실업: 더 맞는 일자리를 찾느라 잠깐 쉬는 것. 대책은 일자리 정보 제공!'], [1195, 650, '실업률 = 실업자 ÷ 경제 활동 인구 × 100'], [1500, 690, '실업이 늘면 소득이 줄고 → 소비가 줄고 → 가게도 어려워져요.'],
   [305, 850, '고용 센터에서는 실업 급여 신청과 직업 훈련 안내를 받을 수 있어요.'], [600, 1100, '실업은 개인의 탓만이 아니에요. 그래서 사회의 대책이 필요해요!'], [1200, 1100, '일자리를 잃으면 소득도 자신감도 줄고, 사회 전체로는 인력이 낭비돼요.'], [1500, 996, '새 기술은 일자리를 없애기도 하지만 새 직업을 만들기도 해요.']];
@@ -1638,8 +1646,8 @@ function freeRoam() {
   closeStage(); $('#hud').hidden = false; hud(); P.stars = P.stars || {};
   const list = STARS.map(([x, y], i) => ({ x, y, got: P.stars[i] ? 1 : 0, i }));
   let tot = 0; const show = () => { const got = Object.keys(P.stars).length;
-    objective('자유 시간', got >= tot ? '숨은 별을 전부 찾았다! 실업 시티 탐험왕' : `숨은 별 ${Math.min(got, tot)}/${tot} (미니맵의 노란 점)`); };
-  tot = City.items(list, it => { P.stars[it.i] = 1; addMoney(10000, '숨은 별'); save(); show(); say([{ who: '실업 도감', e: '💡', t: STARS[it.i][2] }], true); });
+    objective('자유 시간', got >= tot ? '숨은 돈을 전부 모았다! 실업 시티 부자왕' : `숨은 돈 ${Math.min(got, tot)}/${tot} (미니맵의 노란 점)`); };
+  tot = City.items(list, it => { P.stars[it.i] = 1; addMoney(10000, '주운 돈'); save(); show(); say([{ who: '실업 도감', e: '💡', t: STARS[it.i][2] }], true); });
   show();
   const drv = $('#drive'), setD = v => { City.drive(v); drv.textContent = v ? '🚶 내리기' : '🚗 운전하기'; }; drv.onclick = () => setD(!City.driving()); setD(false); drv.classList.add('on');
   const back = $('#taxi'); back.textContent = '내 결과 보기'; back.classList.add('on');
@@ -1662,10 +1670,12 @@ let joining = false;
 async function join(name) {
   name = (name || '').trim().replace(/\s+/g, ' ');
   const id = name.replace(/\s/g, '_').replace(/[\/.#$\[\]]/g, '').slice(0, 40);
-  if (!id) { const i = $('#nameIn'); i.classList.remove('err'); void i.offsetWidth; i.classList.add('err'); return; }
+  const room = UC.roomOf(name);
+  if (!id || (!SOLO && !room)) { const i = $('#nameIn'); i.classList.remove('err'); void i.offsetWidth; i.classList.add('err'); if (id) toast('학번 5자리와 이름을 써 주세요 · 예) 20111 김다연', 'bad'); return; }
   if (joining) return; joining = true; $('#joinBtn').disabled = true;
+  if (!SOLO && store.room !== room) { const w = nextState(); store.setRoom(room); await w; }      // 우리 반 진행 상태로
   let ex = null; try { ex = await store.getPlayer(id); } catch (e) { console.warn(e); }
-  me = { id, name }; P = fresh();
+  me = { id, name, room }; P = fresh();
   if (ex) ['ch', 'step', 'money', 'rec', 'job', 'quiz', 'cs', 'fx', 'done', 'emp', 'npc', 'essay', 'stars', 'cen'].forEach(k => { if (ex[k] != null) P[k] = ex[k]; });
   if (S.status === 'end' && P.ch < 6) { P.ch = 6; P.step = 0; }
   LS.set('name', name); LS.set('reset', S.resetAt || 0);
@@ -1697,5 +1707,5 @@ const onS = s => {
   }
 };
 if (QS.get('dbg') != null) window.__g = { gameShop, gameDeliver };
-if (SOLO) onS({ status: 'run', open: 6, resetAt: 0 }); else store.onState(onS);
+if (SOLO) onS({ status: 'run', open: 6, resetAt: 0 }); else { store.setRoom(UC.roomOf(LS.get('name', ''))); store.onState(onS); }
 })();
