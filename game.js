@@ -155,24 +155,25 @@ async function say(lines, own) {
 /* 선택 문제: 틀리면 되물어 주고, 맞힐 때까지 */
 function choose({ tag, title, sub, opts, correct, onWrong, cols = 1 }) {
   return new Promise(res => {
-    let first = null, tries = 0;
+    let first = null, tries = 0, lock = false;
     const s = stage(`<div class="full dim"><div class="pn stripe" style="display:flex;flex-direction:column;gap:12px;align-items:center">
       ${tag ? `<div class="gt y h2">${tag}</div>` : ''}
       <div class="gt h1">${title}</div>${sub ? `<div class="lead">${sub}</div>` : ''}
       <div class="opts ${cols === 2 ? 'c2' : ''}">${opts.map(o => `<button class="opt" data-k="${o.k}" style="--c:${o.c || 'var(--y)'}"><span class="e">${o.e || ''}</span><span>${o.x}</span></button>`).join('')}</div>
       <div class="ask"></div></div></div>`);
     s.querySelectorAll('.opt').forEach(b => b.onclick = async () => {
+      if (lock || b.classList.contains('no')) return;
       const k = b.dataset.k; tries++; if (first == null) first = k;
       if (k === correct) {
-        b.classList.add('yes'); beep('ok'); s.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = 'none');
+        lock = true; b.classList.add('yes'); beep('ok'); s.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = 'none');
         s.querySelector('.ask').innerHTML = '✅ 정답!';
         await sleep(900); closeStage(); res({ first, tries, ok1: first === correct });
       } else {
-        b.classList.add('no'); addMoney(-WRONG_FINE, '오답');
+        lock = true; b.classList.add('no'); addMoney(-WRONG_FINE, '오답');
         const hint = '🤔 ' + esc(onWrong ? onWrong(k) : '다시 생각해 볼까?'), ask = s.querySelector('.ask');
         s.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = 'none');                    // 틀리면 3초 동안 못 고름
         for (let n = 3; n > 0; n--) { ask.innerHTML = `${hint}<br><small style="opacity:.7">${n}초 뒤에 다시 고를 수 있어요</small>`; await new Promise(r => setTimeout(r, 1000 / SPEED)); }
-        ask.innerHTML = hint; s.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = '');
+        ask.innerHTML = hint; s.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = ''); lock = false;
       }
     });
     if (SPEED > 1) setTimeout(() => s.querySelector(`.opt[data-k="${correct}"]`)?.click(), 80);
@@ -309,6 +310,7 @@ const City = (() => {
   const KEY = { KeyW: 'ArrowUp', KeyS: 'ArrowDown', KeyA: 'ArrowLeft', KeyD: 'ArrowRight', KeyQ: 'LookL', KeyE: 'LookR' };   // WASD = 방향키 (한글 자판이어도 됨)
   const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   addEventListener('keydown', e => { if (!typing(e)) keys[KEY[e.code] || e.key] = true; }); addEventListener('keyup', e => keys[KEY[e.code] || e.key] = false);
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; });   // 다른 창 갔다 오면 키 눌림 풀기
   const OB = [...TREES.map(([x, y, p]) => [x, y, p ? 7 : 10]), ...UC.NPCS.map(n => [n.x, n.y, 11])];      // 나무·사람은 못 뚫고 지나감
   const inR = (b, x, y, r) => x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r;
   const hit = (x, y, r) => arena ? (x < AR.x0 + r || y < AR.y0 + r || x > AR.x1 - r || y > AR.y1 - r || AR.obst.some(b => inR(b, x, y, r))) : (x < r || y < r || x > W - r || y > H - r || B.some(b => inR(b, x, y, r)) || OB.some(o => (x - o[0]) ** 2 + (y - o[1]) ** 2 < (o[2] + r * .55) ** 2));
@@ -345,7 +347,7 @@ const City = (() => {
       const nx = pl.x + mx * sp, ny = pl.y + my * sp;
       if (!hit(nx, pl.y, rr)) pl.x = nx; if (!hit(pl.x, ny, rr)) pl.y = ny;
     }
-    if (pl.moving && lookOff && !keys.LookL && !keys.LookR) { lookOff *= Math.exp(-3 * dt); if (Math.abs(lookOff) < .01) lookOff = 0; }   // 걸으면 다시 뒤에서 보기
+    if (pl.moving && lookOff && !keys.LookL && !keys.LookR) { lookOff = Math.atan2(Math.sin(lookOff), Math.cos(lookOff)) * Math.exp(-3 * dt); if (Math.abs(lookOff) < .01) lookOff = 0; }   // 걸으면 다시 뒤에서 보기
     if (!pl.drive && !pl.taxi && !pl.down) { const ws = Math.floor(pl.walk / Math.PI); if (ws !== pl.ws) { pl.ws = ws; beep('step'); } }        // 저벅저벅
     routeT -= dt; if (routeT <= 0) { routeT = .35; makeRoute(); } else if (route.length) route[0] = [pl.x, pl.y];
     if (target && !pl.taxi && !pl.down && Math.hypot(target[0] - pl.x, target[1] - pl.y) < 36) { const f = onArrive; target = null; onArrive = null; route = []; f && f(); }
@@ -1552,10 +1554,12 @@ function endingTable() {
         <div class="gt h2" style="color:${T.c}">${T.icon} ${T.name}</div><div class="lead">${col === 'cause' ? '왜 생길까?' : col === 'pol' ? '어떻게 줄일까?' : '스스로 그만둔 걸까, 어쩔 수 없이 잃은 걸까?'}</div>
         <div class="opts">${opts.map(o => `<button class="opt" data-k="${o.k}"><span class="e">${o.e}</span><span>${o.x}</span></button>`).join('')}</div><div class="ask"></div></div>`;
       pk.classList.add('on');
+      let lock = false;
       pk.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+        if (lock || b.classList.contains('no')) return;
         if (b.dataset.k === right(t, col)) { cell[t][col] = b.dataset.k; fixes++; beep('ok'); pk.classList.remove('on'); pk.innerHTML = ''; draw(); }
         else { b.classList.add('no'); addMoney(-WRONG_FINE, '오답'); pk.querySelector('.ask').textContent = '🤔 ' + (col === 'vol' ? `${T.short} 실업에서 근로는 스스로 나왔을까, 내보내졌을까?` : `${T.name}은 "${T.cause}" 생겨. 다시 골라 볼까?`);
-          pk.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = 'none'); setTimeout(() => pk.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = ''), 3000 / SPEED); }   // 틀리면 3초 동안 못 고름
+          lock = true; pk.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = 'none'); setTimeout(() => { lock = false; pk.querySelectorAll('.opt').forEach(x => x.style.pointerEvents = ''); }, 3000 / SPEED); }   // 틀리면 3초 동안 못 고름
       });
     };
     draw();
