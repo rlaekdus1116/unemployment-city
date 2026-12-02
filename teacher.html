@@ -248,7 +248,7 @@ $('#qrClose').onclick = () => $('#qrModal').classList.remove('on');
 
 const ox = (R, f) => R?.[f + '1'] == null ? '' : (R[f + '1'] === R._t ? 'O' : 'X') + (R[f + 'Tries'] ? `(${R[f + 'Tries']}번)` : '');
 $('#bCsv').onclick = () => {
-  const head = ['이름', '현재 위치', '완료', '모은 돈', '천직', ...TK.flatMap(k => [`${TYPES[k].short} 미니게임`, `${TYPES[k].short} 원인`, `${TYPES[k].short} 이름`, `${TYPES[k].short} 대책`]), '상담소 한 번에', '상담소 전체', '틀린 사례', '인구 조사(맞힘/조사)', '실업률 계산(/3)', '가장 억울한 실업', '한 줄'];
+  const head = ['이름', '현재 위치', '완료', '모은 돈', '천직', ...TK.flatMap(k => [`${TYPES[k].short} 미니게임`, `${TYPES[k].short} 원인`, `${TYPES[k].short} 이름`, `${TYPES[k].short} 대책`]), '상담소 한 번에', '상담소 전체', '틀린 사례', '인구 조사(맞힘/조사)', '구직 단념 문제(1=한 번에)', '가장 억울한 실업', '한 줄'];
   const rows = Object.values(PL).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko')).map(p => [
     p.name, CHAPTERS[p.ch || 0]?.name || '', p.done ? 'O' : '', p.money || 0, JOBS[p.job]?.name || '',
     ...TK.flatMap(k => { const R = { ...(p.rec?.[k] || {}), _t: k }; return [k === 'fr' ? Object.values(R.scores || {}).join('/') : (R.score ?? ''), ox(R, 'cause'), ox(R, 'name'), ox(R, 'pol')]; }),
@@ -354,7 +354,7 @@ function endHTML(arr) {
       <div class="pn stripe"><p class="big3">🗂️ 상담소 — 한 번에 맞힌 비율 ${qn ? pct(qo, qn) + '%' : ''}</p><div class="bars">${WK.map(k => { const T = tinfo(k), v = by[k], r = v ? pct(v.ok, v.n) : null;
         return `<div class="bar"><span>${T.icon} ${T.short}</span><span class="tr"><i style="--c:${T.c};width:${r ?? 0}%"></i></span><span>${r == null ? '-' : r + '%'}</span></div>`; }).join('')}</div></div>
     </div>
-    <div class="pn"><p class="big3">🤔 가장 헷갈린 사례 TOP 3 — 왜 그 창구일까?</p>${hard.length ? hard.map(([id, v]) => { const c = caseById(id), T = tinfo(c?.t);
+    <div class="pn"><p class="big3">🤔 가장 헷갈린 사례 TOP 3 — 왜 그 답일까?</p>${hard.length ? hard.map(([id, v]) => { const c = caseById(id), T = tinfo(c?.t);
       return `<div class="hc"><span class="e">${c?.e || ''}</span><span>"${esc(c?.x || id)}"<br><small style="opacity:.7">${T.why}</small></span><span class="b" style="--c:${T.c}">${T.icon} ${T.short} · ${pct(v.ok, v.n)}%</span></div>`; }).join('') : '<div class="note">헷갈린 사례가 없어요! 👏</div>'}</div>
     <div class="endgrid">
       <div class="pn"><p class="big3">✍️ 가장 억울했던 실업 — 근로들의 한마디</p>${TK.map(k => { const n = arr.filter(p => p.essay?.t === k).length; return n ? `<span class="pill" style="border-color:${TYPES[k].c};color:${TYPES[k].c};margin-right:6px">${TYPES[k].icon} ${TYPES[k].short} ${n}명</span>` : ''; }).join('')}

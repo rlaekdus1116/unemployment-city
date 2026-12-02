@@ -182,9 +182,12 @@ function choose({ tag, title, sub, opts, correct, onWrong, cols = 1 }) {
 /* ═════════════ 도시 엔진 — 위에서 내려다보는 시점 + 입체 건물(시차) + 조명·날씨 ═════════════ */
 const City = (() => {
   const RB = true;   // 블록 장난감풍 (밝은 하늘·돌기 바닥·둥근 머리)
-  const use3D = !!window.THREE && QS.get('2d') == null && (QS.get('3d') != null || LS.get('gfx', '') !== '2d') && (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } })();
+  const canGL = !!window.THREE && (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } })();
+  const use3D = canGL && QS.get('2d') == null && (QS.get('3d') != null || LS.get('gfx', '') !== '2d');
+  /* 느린 기기라서 위에서 내려다보는 화면(2D)으로 바뀐 경우 → 버튼으로 3D 다시 켜기 (직접 고르면 자동 전환은 안 함) */
+  if (!use3D && canGL) { const b = $('#view3d'); b.hidden = false; b.onclick = () => { LS.set('gfx', '3d'); location.href = location.pathname + location.search.replace(/[?&]2d=1/, '').replace(/^&/, '?'); }; }
   const cv = $('#city'), cx = (use3D ? document.createElement('canvas') : cv).getContext('2d'), rd = $('#radar'), rx = rd.getContext('2d');
-  let camYaw = 0, G3 = null, ema = 16, frames = 0, lowQ = 0;
+  let camYaw = 0, lookOff = 0, G3 = null, ema = 16, frames = 0, lowQ = 0;
   const W = 1664, H = 1152;
   const VR = [[320, 448], [768, 896], [1216, 1344]], HR = [[256, 384], [704, 832]];           // 도로
   const BX = [[0, 320], [448, 768], [896, 1216], [1344, 1664]], BY = [[0, 256], [384, 704], [832, 1152]];
@@ -303,7 +306,7 @@ const City = (() => {
   cv.addEventListener('pointermove', e => { if (joy && joy.id === e.pointerId) { joy.dx = e.clientX - joy.ox; joy.dy = e.clientY - joy.oy; } });
   const up = e => { if (joy && joy.id === e.pointerId) joy = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  const KEY = { KeyW: 'ArrowUp', KeyS: 'ArrowDown', KeyA: 'ArrowLeft', KeyD: 'ArrowRight' };   // WASD = 방향키 (한글 자판이어도 됨)
+  const KEY = { KeyW: 'ArrowUp', KeyS: 'ArrowDown', KeyA: 'ArrowLeft', KeyD: 'ArrowRight', KeyQ: 'LookL', KeyE: 'LookR' };   // WASD = 방향키 (한글 자판이어도 됨)
   const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   addEventListener('keydown', e => { if (!typing(e)) keys[KEY[e.code] || e.key] = true; }); addEventListener('keyup', e => keys[KEY[e.code] || e.key] = false);
   const OB = [...TREES.map(([x, y, p]) => [x, y, p ? 7 : 10]), ...UC.NPCS.map(n => [n.x, n.y, 11])];      // 나무·사람은 못 뚫고 지나감
@@ -316,6 +319,7 @@ const City = (() => {
     if (joy) { const m = Math.hypot(joy.dx, joy.dy); if (m > 10) { mx = joy.dx / m; my = joy.dy / m; } }
     if (keys.ArrowLeft) mx -= 1; if (keys.ArrowRight) mx += 1;
     if (keys.ArrowUp) my -= 1; if (keys.ArrowDown) my += 1;
+    if (keys.LookL) lookOff += 2.2 * dt; if (keys.LookR) lookOff -= 2.2 * dt;
     if (frozen) mx = my = 0;
     const rr = pl.drive ? 20 : 13;
     if (pl.inv > 0) pl.inv -= dt;
@@ -341,6 +345,7 @@ const City = (() => {
       const nx = pl.x + mx * sp, ny = pl.y + my * sp;
       if (!hit(nx, pl.y, rr)) pl.x = nx; if (!hit(pl.x, ny, rr)) pl.y = ny;
     }
+    if (pl.moving && lookOff && !keys.LookL && !keys.LookR) { lookOff *= Math.exp(-3 * dt); if (Math.abs(lookOff) < .01) lookOff = 0; }   // 걸으면 다시 뒤에서 보기
     if (!pl.drive && !pl.taxi && !pl.down) { const ws = Math.floor(pl.walk / Math.PI); if (ws !== pl.ws) { pl.ws = ws; beep('step'); } }        // 저벅저벅
     routeT -= dt; if (routeT <= 0) { routeT = .35; makeRoute(); } else if (route.length) route[0] = [pl.x, pl.y];
     if (target && !pl.taxi && !pl.down && Math.hypot(target[0] - pl.x, target[1] - pl.y) < 36) { const f = onArrive; target = null; onArrive = null; route = []; f && f(); }
@@ -515,7 +520,7 @@ const City = (() => {
   }
   function drawRadar() {
     const RW = rd.width, RH = rd.height, k = .2; rx.fillStyle = '#17191e'; rx.fillRect(0, 0, RW, RH);
-    const rot = use3D ? -camYaw - Math.PI / 2 : 0;
+    const rot = use3D ? -(camYaw + lookOff) - Math.PI / 2 : 0;
     rx.save(); rx.translate(RW / 2, RH / 2); rx.rotate(rot); rx.translate(-pl.x * k, -pl.y * k);
     rx.fillStyle = '#5d6068'; rx.fillRect(-400, -400, W * k + 800, H * k + 800);
     rx.fillStyle = '#23262c'; BX.forEach(([x0, x1]) => BY.forEach(([y0, y1]) => rx.fillRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k)));
@@ -790,7 +795,7 @@ const City = (() => {
       if (B.beacon) B.beacon.visible = Math.sin(tick * 5) > 0;
       smokes.forEach(s => { const t = (s.userData.t + tick * .1) % 1; s.position.set(s.userData.x + t * 5, s.userData.y + t * 9, s.userData.z - t * 2); s.scale.setScalar(.7 + t * 2.4); s.material.opacity = .45 * (1 - t); });
       // 카메라: 뒤에서 따라감 (건물에 가리면 당겨 붙음)
-      const fxv = Math.cos(camYaw), fzv = Math.sin(camYaw), tall = vh > vw; let dist = (tall ? 11.5 : 8.6) + (pl.drive ? 4 : 0) - (arena ? 2.2 : 0);
+      const fxv = Math.cos(camYaw + lookOff), fzv = Math.sin(camYaw + lookOff), tall = vh > vw; let dist = (tall ? 11.5 : 8.6) + (pl.drive ? 4 : 0) - (arena ? 2.2 : 0);
       const full = dist; for (let k = 1; k <= 8; k++) { const d = dist * k / 8; if (inside(pl.x - fxv * d * 16, pl.y - fzv * d * 16)) { dist = Math.max(3.2, d - 1.7); break; } }
       cp.set(px - fxv * dist, py + 2.5 + dist * .3, pz - fzv * dist);
       if (hero.tag) hero.tag.visible = !talkCam && !carryS.visible;
@@ -819,11 +824,16 @@ const City = (() => {
   }
 
   if (use3D) { try { G3 = make3D(); } catch (e) { console.error(e); if (QS.get('3d') == null) { LS.set('gfx', '2d'); location.reload(); } } }
+  /* 360도 둘러보기: 오른쪽 동그라미를 좌우로 끌기 (Q·E 키), 톡 누르면 정면 */
+  if (use3D) { const o = $('#orbit'); let od = null; o.hidden = false;
+    o.addEventListener('pointerdown', e => { od = { x: e.clientX, m: 0 }; o.setPointerCapture?.(e.pointerId); e.stopPropagation(); });
+    o.addEventListener('pointermove', e => { if (!od) return; const dx = e.clientX - od.x; od.x = e.clientX; od.m += Math.abs(dx); lookOff -= dx * .013; });
+    const end = () => { if (od && od.m < 6) lookOff = 0; od = null; }; o.addEventListener('pointerup', end); o.addEventListener('pointercancel', () => od = null); }
   function navHUD() {          // 위쪽 길 안내판: 어느 쪽으로 · 어디까지 · 몇 m
     const nv = $('#nav'); if (!target || arena || pl.taxi) { nv.style.display = 'none'; return; }
     const nx = route.length > 2 ? route[Math.min(2, route.length - 1)] : target; let hx = nx[0], hy = nx[1];
     if (route.length > 2 && Math.hypot(route[1][0] - pl.x, route[1][1] - pl.y) > 40) [hx, hy] = route[1];
-    const a = Math.atan2(hy - pl.y, hx - pl.x) - (use3D ? camYaw : -Math.PI / 2), d = Math.round((route.length > 1 ? routeLen() : Math.hypot(target[0] - pl.x, target[1] - pl.y)) / 16);
+    const a = Math.atan2(hy - pl.y, hx - pl.x) - (use3D ? camYaw + lookOff : -Math.PI / 2), d = Math.round((route.length > 1 ? routeLen() : Math.hypot(target[0] - pl.x, target[1] - pl.y)) / 16);
     nv.style.display = 'flex'; nv.querySelector('.ar').style.transform = `rotate(${a}rad)`; nv.querySelector('.nm').textContent = destName || '목적지'; nv.querySelector('.ds').textContent = d < 4 ? '거의 다 왔어!' : d + 'm';
   }
   function frame(now) {
@@ -831,7 +841,7 @@ const City = (() => {
     if (use3D && G3 && !paused && raw < 1000) {          // 기기가 느리면 그림자 끄기 → 그래도 느리면 2D 도시로 전환
       ema += (raw - ema) * .15; frames += raw;       // frames = 측정한 시간(ms)
       if (frames > 3500 && ema > 48 && !lowQ) { lowQ = 1; G3.low(); frames = 0; }
-      else if (frames > 4000 && lowQ === 1 && ema > 120 && QS.get('3d') == null) { lowQ = 2; LS.set('gfx', '2d'); location.reload(); return; }
+      else if (frames > 4000 && lowQ === 1 && ema > 120 && QS.get('3d') == null && LS.get('gfx', '') !== '3d') { lowQ = 2; LS.set('gfx', '2d'); location.reload(); return; }
     }
     if (!paused && use3D) {
       update(dt); G3 && G3.render(dt); drawRadar();
@@ -1218,7 +1228,7 @@ async function botChat(R) {
 
 /* 실업 상담소 — 사례 분류 */
 async function gameCounsel(hint) {
-  await ready('🗂️', '실업 상담소', '찾아온 사람의 이야기를 듣고 알맞은 창구로 보내요 · 한 명당 15초');
+  await ready('🗂️', '실업 상담소', '찾아온 사람의 이야기를 듣고 어떤 실업인지 골라요 · 한 명당 15초');
   const N = S.fast ? 8 : 12, nT = S.fast ? 1 : 2, base = S.fast ? [2, 2, 2, 1] : [3, 3, 2, 2];
   const cnt = shuffle(base.slice());
   const list = shuffle(TK.flatMap((t, i) => pick(CASES[t], cnt[i])).concat(pick(TRAPS, nT)));
@@ -1226,7 +1236,7 @@ async function gameCounsel(hint) {
   const s = stage(`<div class="mg csl"><div class="mgTop"><span class="gt h2">🗂️ <span id="ci">1</span> / ${N}</span><div class="tbar" id="tb"><i></i></div><span class="gt cnt g">✔ <span id="cok">0</span></span>
     ${hint ? '<button class="btn" id="hintB" style="font-size:1rem;padding:.3em .8em">💡 힌트 1회</button>' : ''}</div>
     <div class="visitor" id="vis"></div><div class="ask" id="note"></div>
-    <div class="wins">${WIN.map(w => `<button class="win" data-k="${w.k}" style="--c:${w.c}"><span class="e">${w.icon}</span>${w.short} 창구</button>`).join('')}</div></div>`);
+    <div class="wins">${WIN.map(w => `<button class="win" data-k="${w.k}" style="--c:${w.c}"><span class="e">${w.icon}</span>${w.k === 'none' ? w.short : w.short + ' 실업'}</button>`).join('')}</div></div>`);
   let ok = 0; const miss = [], by = {};
   for (let i = 0; i < list.length; i++) {
     const c = list[i]; $('#ci').textContent = i + 1; $('#note').textContent = '';
@@ -1241,7 +1251,7 @@ async function gameCounsel(hint) {
         lockT = true; $$('.win').forEach(x => x.style.opacity = '.55'); setTimeout(() => { lockT = false; $$('.win').forEach(x => x.style.opacity = ''); }, 3000 / SPEED);   // 틀리면 3초 동안 못 고름
         $('#vis').className = 'visitor'; void $('#vis').offsetWidth; $('#vis').className = 'visitor back';
         $('#note').textContent = w.dataset.k === 'none' ? '↩ 손님이 되돌아왔어요! 이 사람은 일할 마음이 있고, 일자리를 구하는 중이에요.'
-          : `↩ 손님이 되돌아왔어요! ${T.short} 창구는 "${T.cause}" 일을 잃은 사람이 가는 곳이에요.`;
+          : `↩ 손님이 되돌아왔어요! ${T.name}은 "${T.cause}" 일을 잃은 경우예요.`;
       }
     });
     const hb = $('#hintB'); if (hb) hb.onclick = () => { hb.remove(); const wrong = shuffle($$('.win').filter(w => w.dataset.k !== c.t && !w.classList.contains('no'))).slice(0, 3); wrong.forEach(w => w.classList.add('no')); beep('coin'); };
@@ -1495,11 +1505,11 @@ const CH = {
           { who: '고용 센터 직원', e: '👩‍💼', t: '광장에 있는 8명을 만나서 취업자 · 실업자 · 비경제활동인구로 나눠 주세요. 질문은 딱 두 개!' }]);
         await census();
       },
-      async () => { objective('MISSION 5', '조사표로 우리 동네 실업률을 계산하자'); await censusRate(); },
+      async () => { objective('MISSION 5', '구직을 포기한 형은 실업률에 들어갈까?'); await censusRate(); },
       async () => { objective('FINAL MISSION', '노란 화살표를 따라 실업 상담소로 가자'); await missionCard('FINAL MISSION', '실업 상담소'); await City.walkTo('counsel'); },
       async () => {
-        objective('FINAL MISSION', '찾아온 사람을 알맞은 창구로 보내자');
-        await say([{ who: '상담소장', e: '👩‍⚖️', t: '근로 씨! 실업을 네 가지나 직접 겪어 봤다면서요? 오늘 하루 상담원이 되어 주세요.' }, { who: '상담소장', e: '👩‍⚖️', t: '조심! 이미 일하는 사람이나 일자리를 찾고 있지 않은 사람은 실업자가 아니에요. 그런 분은 "실업자 아님" 창구로!' }]);
+        objective('FINAL MISSION', '찾아온 사람이 어떤 실업인지 골라 주자');
+        await say([{ who: '상담소장', e: '👩‍⚖️', t: '근로 씨! 실업을 네 가지나 직접 겪어 봤다면서요? 오늘 하루 상담원이 되어 주세요.' }, { who: '상담소장', e: '👩‍⚖️', t: '조심! 이미 일하는 사람이나 일자리를 찾고 있지 않은 사람은 실업자가 아니에요. 그런 분은 "실업자 아님"을 골라 주세요!' }]);
         const g = await gameCounsel(!!P.rec.fr?.hint); P.quiz = { ok: g.ok, n: g.n, by: g.by, miss: g.miss }; save();
         const pay = g.ok * 30000; await passed('상담 완료', [['한 번에 보낸 손님', `${g.ok} / ${g.n}명`], ['상담 수당', '+' + won(pay)]], medalOf(g.ok / g.n, .9, .7)); addMoney(pay, '상담 수당'); await sleep(700);
       }
@@ -1592,21 +1602,17 @@ async function census() {
   City.npcShow(false);
 }
 /* 5장 ② 조사표로 실업률 계산 + 구직 단념 반전 */
+/* 5장 ② 조사 정리 + 구직 단념한 사람은 실업률 계산에 들어갈까? */
 async function censusRate() {
-  const c = k => UC.NPCS.filter(n => n.ans === k).length, E = c('emp'), U = c('unemp'), X = c('non'), A = E + U, pc = (a, b) => Math.round(a / b * 100) + '%';
-  const staff = '고용 센터 직원', se = '👩‍💼';
-  await say([{ who: staff, e: se, t: `조사 끝! 취업자 ${E}명, 실업자 ${U}명, 비경제활동인구 ${X}명이에요.` },
-    { who: staff, e: se, t: '일하는 사람(취업자)과 일자리를 찾는 사람(실업자)을 합쳐서 "경제활동인구"라고 해요. 실업률은 그중 실업자의 비율이에요.' }]);
-  const r1 = await choose({ tag: '실업률 계산 ①', title: '경제활동인구는 몇 명일까?', sub: '경제활동인구 = 취업자 + 실업자', correct: 'a',
-    opts: [{ k: 'a', x: A + '명' }, { k: 'b', x: (A + X) + '명' }, { k: 'c', x: E + '명' }], onWrong: () => '비경제활동인구는 빼고, 일하는 사람(취업자)과 일자리를 찾는 사람(실업자)을 더해요!' });
-  const r2 = await choose({ tag: '실업률 계산 ②', title: '우리 동네 실업률은?', sub: `실업률 = 실업자 ${U}명 ÷ 경제활동인구 ${A}명 × 100`, correct: 'a',
-    opts: [{ k: 'a', x: pc(U, A) }, { k: 'b', x: pc(U, A + X) }, { k: 'c', x: pc(U, E) }], onWrong: () => `실업자 ${U}명을 경제활동인구 ${A}명으로 나눠요.` });
+  const c = k => UC.NPCS.filter(n => n.ans === k).length, staff = '고용 센터 직원', se = '👩‍💼';
+  await say([{ who: staff, e: se, t: `조사 끝! 취업자 ${c('emp')}명, 실업자 ${c('unemp')}명, 비경제활동인구 ${c('non')}명이에요.` }]);
   await say([{ who: '이력서 쓰는 졸업생 형', e: '🧑‍💼', t: '근로야… 나 이제 일자리 찾는 거 그만할래. 너무 지쳤어.' }]);
-  const r3 = await choose({ tag: '반전', title: '형이 구직을 포기하면, 실업률은?', sub: `형은 이제 실업자가 아니라 비경제활동인구예요`, correct: 'down',
-    opts: [{ k: 'down', e: '📉', x: `${pc(U - 1, A - 1)}로 내려간다` }, { k: 'up', e: '📈', x: '올라간다' }, { k: 'same', x: '그대로다' }], onWrong: () => `실업자 ${U - 1}명 ÷ 경제활동인구 ${A - 1}명을 계산해 봐요.` });
-  await say([{ who: staff, e: se, t: '실업률은 내려갔지만, 형의 사정이 나아진 건 아니에요.' }, { who: staff, e: se, t: '그래서 실업률 숫자만 보면 안 돼요. 일을 찾다 포기한 사람은 실업률에 안 잡히거든요!' }]);
-  P.cen = [r1, r2, r3].filter(r => r.ok1).length; addMoney(P.cen * 20000, '조사 보고서'); save();
-  await passed('인구 조사 완료', [['한 번에 맞힌 사람', `${UC.NPCS.filter(n => P.npc[n.id]).length} / ${UC.NPCS.length}명`], ['실업률 계산', `${P.cen} / 3`]], medalOf(P.cen / 3, .99, .6)); await sleep(500);
+  const r = await choose({ tag: '마지막 문제', title: '형은 이제 실업률 계산에 들어갈까?', sub: '실업률은 "일하는 사람 + 일자리를 찾는 사람" 중에서 실업자가 얼마나 되는지 보는 숫자예요', correct: 'out',
+    opts: [{ k: 'in', e: '🔍', x: '들어간다 — 아직 일자리가 없으니까 실업자' }, { k: 'out', e: '🏠', x: '안 들어간다 — 일자리를 안 찾으니까 비경제활동인구' }], onWrong: () => '형은 이제 일자리를 찾고 있지 않아요. 실업자가 되려면 일자리를 찾고 있어야 해요!' });
+  await say([{ who: staff, e: se, t: '정답은 "안 들어간다"! 구직을 포기하면 실업자로 세지 않아서 실업률 계산에서 빠져요.' }, { who: staff, e: se, t: '그래서 실업률은 내려가 보여도, 형의 사정이 나아진 건 아니에요!' }]);
+  P.cen = r.ok1 ? 1 : 0; if (P.cen) addMoney(20000, '조사 보고서'); save();
+  const nOk = UC.NPCS.filter(n => P.npc[n.id]).length;
+  await passed('인구 조사 완료', [['한 번에 맞힌 사람', `${nOk} / ${UC.NPCS.length}명`], ['구직 단념 문제', P.cen ? '한 번에 정답' : '다시 생각해서 정답']], medalOf((nOk + P.cen) / (UC.NPCS.length + 1), .99, .6)); await sleep(500);
 }
 
 /* 엔딩 ② 내 결과 */
