@@ -889,11 +889,11 @@ const City = (() => {
     freeze(v) { frozen = v; if (v) joy = null; },
     goTo(pt, name) { return new Promise(res => { target = pt.slice(); destName = name || ''; routeT = 0; onArrive = () => { beep('ok'); res(); }; if (SPEED > 1) pl.taxi = true; }); },
     drive(v) { pl.drive = v; engine(v); }, driving() { return !!pl.drive; },
-    roadSpot() { const c = []; RY.forEach(y => { for (let x = 90; x < W - 60; x += 110) c.push([x, y]); }); RX.forEach(x => { for (let y = 90; y < H - 60; y += 110) c.push([x, y]); });
-      const near = c.filter(p => { const d = Math.hypot(p[0] - pl.x, p[1] - pl.y); return d > 230 && d < 520; }); return rnd(near.length ? near : c); },
+    roadSpot(lo = 230, hi = 520) { const c = []; RY.forEach(y => { for (let x = 90; x < W - 60; x += 110) c.push([x, y]); }); RX.forEach(x => { for (let y = 90; y < H - 60; y += 110) c.push([x, y]); });
+      const near = c.filter(p => { const d = Math.hypot(p[0] - pl.x, p[1] - pl.y); return d > lo && d < hi; }); return rnd(near.length ? near : c); },
     items(list, fn) { items = (list || []).filter(it => !hit(it.x, it.y, 13)); onPick = fn || null; return items.length; },
     tp(x, y, a) { pl.x = x; pl.y = y; if (a != null) camYaw = pl.a = a; G3 && G3.reset(); },
-    onNear(fn) { onNear = fn; }, onHurt(fn) { onHurt = fn; }, isDown() { return pl.down > 0; }, npcDone(id) { npcOk[id] = 1; nearId = null; }, npcShow(v) { npcShow = v; },
+    onNear(fn) { onNear = fn; }, onHurt(fn) { const o = onHurt; onHurt = fn; return o; }, isDown() { return pl.down > 0; }, npcDone(id) { npcOk[id] = 1; nearId = null; }, npcShow(v) { npcShow = v; },
     blocked(x, y) { return hit(x, y, 13); },
     arena(on) { arena = on ? AR : null; $('#mapBox').style.display = on ? 'none' : ''; if (on) { pl.x = AR.x0 + 102; pl.y = AR.y1 - 18; camYaw = pl.a = -Math.PI / 2; G3 && G3.reset(); } },
     farmSet(i, it) { G3 && G3.farmSet(i, it); }, farmDeco(v) { G3 && G3.farmDeco(v); }, restSet(i, o) { G3 && G3.restSet(i, o); }, stSet(a) { G3 && G3.stSet(a); }, carry(e) { G3 && G3.carry(e); }
@@ -1044,15 +1044,16 @@ async function gameShop(key) {
 /* 4장 — 직업 체험(3D): 배달·촬영은 도시를 직접 달려요 */
 async function gameDeliver(key) {
   const J = JOBS[key], rider = key === 'rider';
-  await ready(J.e, J.name + ' 체험', rider ? '배달차를 몰고 노란 화살표를 따라 손님 집까지! 도착할 때마다 배달 1건' : '촬영차를 몰고 노란 화살표를 따라 촬영 장소까지! 도착할 때마다 사진 1장');
+  await ready(J.e, J.name + ' 체험', rider ? '배달차를 몰고 노란 화살표를 따라 손님 집까지! 도착할 때마다 배달 1건' : '드론을 들고 노란 화살표를 따라 촬영 장소까지 걸어가요! 도착하면 드론을 띄워 사진 1장');
   closeStage(); gameOn = true; $('#talk').classList.remove('on');
   const D = sec(30) * 1000, bar = $('#mgbar'); let n = 0, over = false;
   bar.innerHTML = `<span class="gt cnt">${J.e} <b id="tn">0</b>${rider ? '건 배달' : '장 촬영'}</span><span class="season" style="background:none;border:0"></span><span class="gt tm" id="tm"></span>`; bar.classList.add('on');
-  objective('MISSION 4', rider ? '노란 화살표를 따라 배달하자' : '노란 화살표를 따라 촬영하러 가자'); City.drive(true);
-  (async () => { while (!over) { await City.goTo(City.roadSpot(), rider ? '배달할 집' : '촬영 장소'); if (over) break; n++; $('#tn').textContent = n; beep('coin'); fly(rider ? '배달 완료!' : '찰칵!', innerWidth / 2 - 50, innerHeight / 2 - 80); } })();
-  await timerLoop(D, (p, el) => { $('#tm').textContent = Math.ceil((D - el) / 1000); if (!over && !City.driving()) City.drive(true); });
-  over = true; City.clearTarget(); gameOn = false; bar.classList.remove('on'); City.place('center');
-  const score = clamp(Math.round(n * 14 * (S.fast ? 2 : 1)), 0, 100);
+  objective('MISSION 4', rider ? '노란 화살표를 따라 배달하자' : '노란 화살표를 따라 촬영하러 가자'); const hurt = rider ? null : City.onHurt(null);   // 드론 기사는 걸어감 (그동안 차가 멈춰 줌)
+  City.drive(rider);
+  (async () => { while (!over) { await City.goTo(rider ? City.roadSpot() : City.roadSpot(150, 320), rider ? '배달할 집' : '촬영 장소'); if (over) break; n++; $('#tn').textContent = n; beep('coin'); fly(rider ? '배달 완료!' : '🚁 드론 띄워 찰칵!', innerWidth / 2 - 50, innerHeight / 2 - 80); } })();
+  await timerLoop(D, (p, el) => { $('#tm').textContent = Math.ceil((D - el) / 1000); if (rider && !over && !City.driving()) City.drive(true); });
+  over = true; City.clearTarget(); if (!rider) City.onHurt(hurt); gameOn = false; bar.classList.remove('on'); City.place('center');
+  const score = clamp(Math.round(n * (rider ? 14 : 18) * (S.fast ? 2 : 1)), 0, 100);
   stage(`<div class="full dim"><div style="font-size:4.5rem">${J.e}</div><div class="gt h1">${J.name}</div><div class="gt y" style="font-size:4.5rem">${score}점</div></div>`);
   await sleep(1500); closeStage(); return score;
 }
