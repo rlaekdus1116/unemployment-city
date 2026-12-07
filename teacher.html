@@ -75,8 +75,10 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 .row2{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}
 .bars{display:flex;flex-direction:column;gap:8px}
 .bar{display:grid;grid-template-columns:140px 1fr 170px;align-items:center;gap:10px;font-weight:800;white-space:nowrap}
-.bars.cen .bar{grid-template-columns:11.5em 1fr 9.5em}
-.bars.cen small{display:block;font-size:.78em}
+.bars.cen{gap:12px}.bars.cen .bar{grid-template-columns:13em 1fr 13em;font-size:1.35rem}
+.bars.cen .tr{height:30px}
+.bars.cen small{display:block;font-size:.72em}
+.endgrid.one{grid-template-columns:1fr}
 .bar .tr{height:20px;background:#000;border:2px solid #000}
 .bar .tr i{display:block;height:100%;--c:var(--g);background:var(--c);transition:width .6s}
 .talk{font-size:1.25rem;font-weight:800;line-height:1.5;word-break:keep-all}
@@ -144,6 +146,9 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
       <div class="grid2">
         <button class="btn sm dark" id="bFast">⏩ 빨리 감기</button>
         <button class="btn sm dark" id="bLobby">🏠 대기실</button>
+      </div>
+      <div class="grid2" style="grid-template-columns:auto 1fr 1fr;align-items:center;gap:6px"><span class="note" id="zoomV" style="opacity:1;font-weight:800">🔍 100%</span>
+        <button class="btn sm dark" id="bZoomOut">가 작게</button><button class="btn sm dark" id="bZoomIn">가 크게</button>
       </div>
       <button class="btn wide red" id="bEnd">🏁 모두 엔딩으로 + 반 결과</button>
       <div class="grid2">
@@ -228,6 +233,9 @@ $('#bNext').onclick = () => S.mode !== 'step' ? openTo(6) : openTo(S.status === 
 $('#bMode').onclick = () => { if (S.mode !== 'step') { const far = Math.max(0, ...Object.values(PL).map(p => p.ch || 0)); store.setState({ mode: 'step', ...(S.status === 'run' ? { open: far } : {}) }); } else store.setState({ mode: 'auto', ...(S.status === 'run' ? { open: 6 } : {}) }); };
 $('#bFast').onclick = () => store.setState({ fast: !S.fast });
 $('#bLobby').onclick = () => store.setState({ status: 'lobby' });
+let ZOOM = +localStorage.getItem('unempCity.zoom') || 1;          // 오른쪽 화면 글씨 크기 (TV·전자칠판용)
+const setZoom = z => { ZOOM = Math.min(2, Math.max(.8, Math.round(z * 10) / 10)); $('#stage').style.zoom = ZOOM; $('#zoomV').textContent = '🔍 ' + Math.round(ZOOM * 100) + '%'; localStorage.setItem('unempCity.zoom', ZOOM); };
+$('#bZoomIn').onclick = () => setZoom(ZOOM + .1); $('#bZoomOut').onclick = () => setZoom(ZOOM - .1); setZoom(ZOOM);
 $('#bEnd').onclick = () => { if (confirm('모든 학생을 엔딩(비교표)으로 보내고 반 결과를 띄울까요?')) store.setState({ status: 'end', open: 6 }); };
 $('#bClear').onclick = async () => {
   if (!confirm(`${UC.roomName(ROOM)} 학생 기록을 모두 지울까요? (다른 반 기록은 그대로예요. 먼저 엑셀로 받아 두세요)`)) return;
@@ -369,7 +377,7 @@ function endHTML(arr) {
     </div>
     <div class="pn"><p class="big3">🤔 가장 헷갈린 사례 TOP 3 — 왜 그 답일까?</p>${hard.length ? hard.map(([id, v]) => { const c = caseById(id), T = tinfo(c?.t);
       return `<div class="hc"><span class="e">${c?.e || ''}</span><span>"${esc(c?.x || id)}"<br><small style="opacity:.7">${T.why}</small></span><span class="b" style="--c:${T.c}">${T.icon} ${T.short} · ${pct(v.ok, v.n)}%</span></div>`; }).join('') : '<div class="note">헷갈린 사례가 없어요! 👏</div>'}</div>
-    <div class="endgrid">
+    <div class="endgrid one">
       <div class="pn"><p class="big3">✍️ 가장 억울했던 실업 — 근로들의 한마디</p>${TK.map(k => { const n = arr.filter(p => p.essay?.t === k).length; return n ? `<span class="pill" style="border-color:${TYPES[k].c};color:${TYPES[k].c};margin-right:6px">${TYPES[k].icon} ${TYPES[k].short} ${n}명</span>` : ''; }).join('')}
         <div style="max-height:260px;overflow:auto;margin-top:8px">${arr.filter(p => p.essay?.x).map(p => `<div class="hc" style="grid-template-columns:auto 1fr"><span class="b" style="--c:${TYPES[p.essay.t]?.c || '#999'}">${TYPES[p.essay.t]?.icon || ''}</span><span>${esc(p.essay.x)}</span></div>`).join('') || '<div class="note">아직 쓴 학생이 없어요</div>'}</div></div>
       <div class="pn"><p class="big3">📋 인구 조사 — 많이 틀린 사람부터 (한 번에 맞힌 비율)</p><div class="bars cen">${UC.NPCS.map(n => { const v = arr.map(p => p.npc?.[n.id]).filter(x => x != null); return { n, v, r: v.length ? pct(v.filter(Boolean).length, v.length) : null }; }).sort((a, b) => (a.r ?? 101) - (b.r ?? 101)).map(({ n, v, r }) => { const C = UC.CEN[n.ans];
