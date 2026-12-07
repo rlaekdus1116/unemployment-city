@@ -83,7 +83,7 @@ function hud() {
   $('#money').textContent = won(P.money);
   const pct = clamp(P.money / 1200000 * 100, 3, 100);
   $('#gauge i').style.width = pct + '%'; $('#gauge').classList.toggle('low', P.money < 200000);
-  $('#badges').innerHTML = TK.map(k => `<b class="${P.rec[k]?.clear ? 'on' : ''}" title="${TYPES[k].name}">${TYPES[k].name[0]}</b>`).join('');
+  $('#badges').innerHTML = '<i>실업 도감</i>' + TK.map(k => `<b class="${P.rec[k]?.clear ? 'on' : ''}" title="${TYPES[k].name}">${TYPES[k].name.replace(' 실업', '')}</b>`).join('');
   $('#xp i').style.width = TK.filter(k => P.rec[k]?.clear).length * 25 + '%';
 }
 const WRONG_FINE = 10000;      // 문제를 틀리면 깎이는 돈
@@ -1629,7 +1629,7 @@ function endingStats() {
   stage(`<div class="full dim"><div class="gt y h2">MISSION ALL CLEAR</div><div class="gt h1">${esc(me.name.split(' ').pop())}의 실업 시티 기록</div>
     <div class="pn stripe" style="width:min(620px,94vw);display:flex;flex-direction:column;gap:12px;align-items:center">
       <div class="gt h1 y">${title}</div>
-      <div class="stats"><span>근로의 천직</span><b>${J ? J.e + ' ' + J.name : '-'}</b><span>모은 돈</span><b>${won(P.money)}</b>
+      <div class="stats"><span>근로의 천직</span><b>${J ? J.e + ' ' + J.name : '-'}</b><span>모은 돈</span><b>${won(P.money)}</b><span>숨은 돈</span><b>${Object.keys(P.stars || {}).length >= STARS.length ? '👑 ' : ''}${Object.keys(P.stars || {}).length} / ${STARS.length}개</b>
         <span>한 번에 맞힌 추리 (원인·이름·대책)</span><b>${firsts} / 12</b><span>상담소 한 번에 보낸 손님</span><b>${q.ok} / ${q.n || 0}</b>
         <span>실업 도감</span><b>${TK.map(k => P.rec[k]?.clear ? TYPES[k].icon : '▫️').join(' ')}</b></div>
     </div>

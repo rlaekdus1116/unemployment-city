@@ -83,6 +83,10 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 .talk b{color:var(--y)}
 /* 결과 */
 .endgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rank{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px;max-height:340px;overflow:auto}
+.rk{display:grid;grid-template-columns:2.6em 1fr auto;gap:8px;align-items:center;background:#1d2027;border:2px solid #000;padding:6px 10px;font-weight:800}
+.rk.all{border-color:var(--y);box-shadow:0 0 0 2px var(--y) inset}
+.rk small{display:block;font-size:.78em;opacity:.75}
 .hc{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;background:#1d2027;border:2px solid #000;padding:8px 12px;font-weight:800;word-break:keep-all;margin-top:6px}
 .hc .e{font-size:1.8rem}.hc .b{--c:#999;background:var(--c);color:#000;padding:.2em .6em;white-space:nowrap}
 .tbl{display:grid;grid-template-columns:auto 1.2fr .7fr 1fr 1.5fr;gap:4px;font-size:1rem}
@@ -338,6 +342,14 @@ function runHTML(arr) {
       <div class="pn"><p class="big3">🎯 한 번에 맞힌 비율 (원인 고르기)</p>${firstBars(arr)}</div>
     </div>`;
 }
+const COINS = 12;     // 학생 화면 자유 시간의 숨은 돈 개수 (game.js STARS)
+function rankHTML(arr) {          // 💰 돈 순위 — 숨은 돈을 다 모은 학생은 👑
+  const L = arr.map(p => ({ p, m: p.money || 0, c: Object.keys(p.stars || {}).length })).sort((a, b) => b.m - a.m);
+  const all = L.filter(x => x.c >= COINS).length;
+  return `<div class="pn stripe"><p class="big3">💰 돈 순위 <span class="pill" style="font-size:.8rem;margin-left:8px">👑 숨은 돈 ${COINS}개 다 모은 학생 ${all}명</span></p><div class="rank">${L.map((x, i) => {
+    const r = L.findIndex(y => y.m === x.m) + 1, md = ['🥇', '🥈', '🥉'][r - 1] || r + '위';
+    return `<div class="rk ${x.c >= COINS ? 'all' : ''}"><span style="font-size:1.1rem">${md}</span><span>${esc(x.p.name || '')}<small>🪙 숨은 돈 ${x.c} / ${COINS}${x.c >= COINS ? ' 👑 다 모음' : ''}</small></span><span class="gt" style="color:var(--y)">₩${x.m.toLocaleString()}</span></div>`; }).join('') || '<div class="note">아직 학생이 없어요</div>'}</div></div>`;
+}
 function endHTML(arr) {
   const done = arr.filter(p => p.done).length;
   const jobs = {}; arr.forEach(p => { if (p.job) jobs[p.job] = (jobs[p.job] || 0) + 1; });
@@ -349,6 +361,7 @@ function endHTML(arr) {
   const hard = Object.entries(cs).filter(([, v]) => v.n > v.ok).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n || b[1].n - a[1].n).slice(0, 3);
   const WK = ['fr', 'st', 'cy', 'se', 'none'];
   return `<div style="display:flex;align-items:baseline;gap:14px"><h1 class="gt" style="font-size:2.6rem;font-style:italic">우리 반 실업 시티 결과</h1><span class="pill">완주 ${done} / ${arr.length}명</span></div>
+    ${rankHTML(arr)}
     <div class="endgrid">
       <div class="pn stripe"><p class="big3">🧑‍🔧 우리 반 근로들의 천직</p><div class="bars">${jl.length ? jl.map(([j, n]) => `<div class="bar"><span>${JOBS[j].e} ${JOBS[j].name}</span><span class="tr"><i style="--c:var(--y);width:${n / jm * 100}%"></i></span><span>${n}명</span></div>`).join('') : '<div class="note">아직 취업한 학생이 없어요</div>'}</div></div>
       <div class="pn stripe"><p class="big3">🗂️ 상담소 — 한 번에 맞힌 비율 ${qn ? pct(qo, qn) + '%' : ''}</p><div class="bars">${WK.map(k => { const T = tinfo(k), v = by[k], r = v ? pct(v.ok, v.n) : null;
